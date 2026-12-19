@@ -423,8 +423,7 @@ int tests_server(void)
     free(buffer);
 
     char resp[] =
-        "HTTP/1.0 200 OK\r\n" "Server: pesma-c\r\n" "Content-type: text/html\r\n\r\n" "<html>" "hel"
-                                                                                               "lo," " world</" "html>\r\n";
+        "HTTP/1.0 200 OK\r\n" "Server: pesma-c\r\n" "Content-type: text/html\r\n\r\n" "<html>" "hel" "lo," " world</" "html>\r\n";
 
     pesma_write_bytestream(client, resp, sizeof(resp) - 1);
     pesma_send(client, client->write_buffer.used);

@@ -175,7 +175,7 @@ PHandle* pesma_tcp_accept(PHandle* handle)
 
 /* UDP */
 
-PHandle* pesma_udp_connect (const char* host, uint16_t port)
+PHandle* pesma_udp_connect(const char* host, uint16_t port)
 {
     (void) host;
     (void) port;
