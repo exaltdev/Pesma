@@ -23,7 +23,7 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
     handle->backend.file.fd = -1;
     handle->backend.socket.fd = -1;
 
-    PBuffer* buff = &(handle->write_buffer);
+    PBuffer* buff = pesma_internal_get_wbuff(handle);
     uint8_t* data = calloc(buffer_size, 1);
     if(data == NULL) {
         fprintf(stderr, "[PESMA] handle creation: calloc fail\n");
@@ -36,9 +36,11 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
     buff->front = 0;
     buff->back = 0;
 
-    buff = &(handle->read_buffer);
-    if(type != P_TYPE_BUFFER)
-        data = calloc(buffer_size, 1);
+    if(type == P_TYPE_BUFFER)
+        return handle;
+
+    buff = pesma_internal_get_rbuff(handle);
+    data = calloc(buffer_size, 1);
     if(data == NULL) {
         fprintf(stderr, "[PESMA] handle creation: calloc fail\n");
         pesma_handle_free(handle);
@@ -68,9 +70,15 @@ int pesma_handle_free(PHandle* handle)
         if(handle->backend.socket.fd != -1)
             close(handle->backend.socket.fd);
     }
-    free(handle->write_buffer.data);
-    if(!(handle->type == P_TYPE_BUFFER))
-        free(handle->read_buffer.data);
+
+
+    if(handle->type == P_TYPE_BUFFER)
+        free(handle->buffs.ring.data);
+    else {
+        free(pesma_internal_get_rbuff(handle)->data);
+        free(pesma_internal_get_wbuff(handle)->data);
+    }
+
     free(handle);
     return 0;
 }
@@ -79,9 +87,9 @@ int pesma_buffer_clear(PHandle* handle, char type)
 {
     PBuffer* buff;
     if(type == 'w')
-        buff = &(handle->write_buffer);
+        buff = pesma_internal_get_wbuff(handle);
     else if(type == 'r')
-        buff = &(handle->read_buffer);
+        buff = pesma_internal_get_rbuff(handle);
     else {
         fprintf(stderr, "[PESMA] Attempting to clear nonexistant buffer type\n");
         return -1;
@@ -94,12 +102,18 @@ int pesma_buffer_clear(PHandle* handle, char type)
     return 0;
 }
 
+/* Memory buffer (FIFO) */
+
+PHandle* pesma_buffer_create(size_t capacity)
+{
+    return pesma_internal_handle_create(P_TYPE_BUFFER, capacity);
+}
+
 /* Universal send/recv functions */
 
 ssize_t pesma_recv(PHandle* handle, size_t len)
 {
     if(handle->type == P_TYPE_BUFFER) {
-        pesma_buffer_sync(handle);
         return 0;
     }
 
@@ -119,7 +133,7 @@ ssize_t pesma_recv(PHandle* handle, size_t len)
     default: return -1;
     }
 
-    PBuffer* buff = &handle->read_buffer;
+    PBuffer* buff = pesma_internal_get_rbuff(handle);
     size_t space = buff->size - buff->used;
     size_t to_read = len < space ? len : space;
     if(to_read == 0)
@@ -161,7 +175,7 @@ ssize_t pesma_send(PHandle* handle, size_t len)
     default: return -1;
     }
 
-    PBuffer* buff = &handle->write_buffer;
+    PBuffer* buff = pesma_internal_get_wbuff(handle);
     size_t to_send = len < buff->used ? len : buff->used;
     if(to_send == 0)
         return 0;
@@ -211,6 +225,18 @@ void pesma_internal_value_to_be(uint8_t* out, size_t size, void* value)
     }
 }
 
+/* Internal buffer getters*/
+
+PBuffer* pesma_internal_get_rbuff(PHandle* handle)
+{
+    return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.read_buffer;
+}
+
+PBuffer* pesma_internal_get_wbuff(PHandle* handle)
+{
+    return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.write_buffer;
+}
+
 /* Typed write helpers */
 
 ssize_t pesma_internal_write(PHandle* handle, size_t type_size, void* value, const char* message)
@@ -218,9 +244,10 @@ ssize_t pesma_internal_write(PHandle* handle, size_t type_size, void* value, con
     uint8_t* data;
     uint8_t bytes[P_MAX_TYPE_SIZE] = {0};
 
-    data = handle->write_buffer.data;
+    PBuffer* buff = pesma_internal_get_wbuff(handle);
+    data = buff->data;
 
-    if(handle->write_buffer.size - handle->write_buffer.used < type_size) {
+    if(buff->size - buff->used < type_size) {
         fprintf(stderr, "[PESMA] The write buffer size is to small to write %s\n", message);
         return -1;
     }
@@ -228,9 +255,9 @@ ssize_t pesma_internal_write(PHandle* handle, size_t type_size, void* value, con
     pesma_internal_value_to_be(bytes, type_size, value);
 
     for(size_t i = 0; i < type_size; i++) {
-        data[handle->write_buffer.front++] = bytes[i];
-        handle->write_buffer.front %= handle->write_buffer.size;
-        handle->write_buffer.used++;
+        data[buff->front++] = bytes[i];
+        buff->front %= buff->size;
+        buff->used++;
     }
 
     return 0;
@@ -295,9 +322,10 @@ ssize_t pesma_write_bytestream(PHandle* handle, const char* str, size_t length)
 {
     uint8_t* data;
 
-    data = handle->write_buffer.data;
+    PBuffer* buff = pesma_internal_get_wbuff(handle);
+    data = buff->data;
 
-    if(handle->write_buffer.size - handle->write_buffer.used < length) {
+    if(buff->size - buff->used < length) {
         fprintf(stderr,
             "[PESMA] The write buffer size is to small to write string length %zu\n",
             length);
@@ -305,9 +333,9 @@ ssize_t pesma_write_bytestream(PHandle* handle, const char* str, size_t length)
     }
 
     for(size_t i = 0; i < length; i++) {
-        data[handle->write_buffer.front++] = str[i];
-        handle->write_buffer.front %= handle->write_buffer.size;
-        handle->write_buffer.used++;
+        data[buff->front++] = str[i];
+        buff->front %= buff->size;
+        buff->used++;
     }
 
     return 0;
@@ -320,17 +348,18 @@ ssize_t pesma_internal_read(PHandle* handle, size_t type_size, void* value, cons
     uint8_t* data;
     uint8_t bytes[P_MAX_TYPE_SIZE] = {0};
 
-    data = handle->read_buffer.data;
-    if(type_size > handle->read_buffer.used) {
+    PBuffer* buff = pesma_internal_get_rbuff(handle);
+    data = buff->data;
+    if(type_size > buff->used) {
         fprintf(stderr,
             "[PESMA] Attempting to read %s while there is not enough space in buffer\n",
             message);
         return -1;
     }
     for(size_t i = 0; i < type_size; i++) {
-        bytes[i] = data[handle->read_buffer.back++];
-        handle->read_buffer.back %= handle->read_buffer.size;
-        handle->read_buffer.used--;
+        bytes[i] = data[buff->back++];
+        buff->back %= buff->size;
+        buff->used--;
     }
 
     pesma_internal_be_to_value(bytes, type_size, value);
@@ -396,17 +425,19 @@ ssize_t pesma_read_char(PHandle* handle, char* value)
 ssize_t pesma_read_bytestream(PHandle* handle, char* dst, size_t length)
 {
     uint8_t* data;
-    data = handle->read_buffer.data;
 
-    if(handle->read_buffer.used < length) {
+    PBuffer* buff = pesma_internal_get_rbuff(handle);
+    data = buff->data;
+
+    if(buff->used < length) {
         fprintf(stderr, "[PESMA] Not enough space in buffer for %zu byte read\n", length);
         return -1;
     }
 
     for(size_t i = 0; i < length; i++) {
-        dst[i] = data[handle->read_buffer.back++];
-        handle->read_buffer.back %= handle->read_buffer.size;
-        handle->read_buffer.used--;
+        dst[i] = data[buff->back++];
+        buff->back %= buff->size;
+        buff->used--;
     }
 
     return 0;

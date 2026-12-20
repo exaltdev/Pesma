@@ -26,6 +26,12 @@ typedef struct {
     size_t   back;
 } PBuffer;
 
+/* Stream read/write buffer struct */
+typedef struct {
+    PBuffer read_buffer;
+    PBuffer write_buffer;
+} PStreamBuffer;
+
 /* Socket backend */
 typedef struct {
     int                     fd;
@@ -43,9 +49,11 @@ typedef struct {
 
 /* Handle struct */
 struct PHandle {
-    PType   type;
-    PBuffer read_buffer;
-    PBuffer write_buffer;
+    PType type;
+    union {
+        PStreamBuffer stream;
+        PBuffer       ring;
+    } buffs;
     union {
         PSocketInternal socket;
         PFileInternal   file;
@@ -60,6 +68,9 @@ extern "C" {
 
 /* Internal helper functions */
 PHandle* pesma_internal_handle_create (PType type, size_t buffer_size);
+
+PBuffer* pesma_internal_get_rbuff (PHandle* handle);
+PBuffer* pesma_internal_get_wbuff (PHandle* handle);
 
 ssize_t pesma_internal_write (PHandle* handle, size_t type_size, void* value, const char* message);
 ssize_t pesma_internal_read (PHandle* handle, size_t type_size, void* value, const char* message);

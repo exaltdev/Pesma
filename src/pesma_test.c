@@ -94,10 +94,9 @@ void printChar(unsigned char theChar)
 void test_endianness(PHandle* handle)
 {
     pesma_write_uint32(handle, 0x01020304);
-    pesma_buffer_sync(handle);
 
     printf("[TESTS] Endianess test \n\n");
-    uint8_t* data = handle->write_buffer.data;
+    uint8_t* data = pesma_internal_get_wbuff(handle)->data;
     CHECK_EQ(data[0], 0x01); /* MSB first */
     CHECK_EQ(data[1], 0x02);
     CHECK_EQ(data[2], 0x03);
@@ -143,7 +142,7 @@ void test_rdwr_file()
     pesma_write_int64(handle, i64);
     pesma_write_bytestream(handle, str2, strlen(str2));
 
-    int bytecount = handle->write_buffer.used;
+    int bytecount = pesma_internal_get_wbuff(handle)->used;
 
     pesma_send(handle, bytecount);
     pesma_file_seek(handle, 0, SEEK_SET);
@@ -255,9 +254,8 @@ void test_mixed(PHandle* handle)
     pesma_write_int64(handle, i64);
     pesma_write_bytestream(handle, str2, strlen(str2));
 
-    printf(" [TESTS] Mixed test. outputs in order:");
+    printf("\n[TESTS] Mixed test. outputs in order:");
 
-    pesma_buffer_sync(handle);
 
     char buf[1024];
     pesma_read_bytestream(handle, buf, strlen(str));
@@ -290,6 +288,24 @@ void test_mixed(PHandle* handle)
     return;
 }
 
+void test_interleaved_read_write(PHandle* handle)
+{
+    pesma_write_uint32(handle, 0x01020304);
+    pesma_write_uint32(handle, 0x05060708);
+
+    uint32_t v1 = 0;
+    pesma_read_uint32(handle, &v1);
+    CHECK_EQ(v1, 0x01020304);
+
+    pesma_write_uint32(handle, 0x090A0B0C);
+
+    uint32_t v2 = 0, v3 = 0;
+    pesma_read_uint32(handle, &v2);
+    pesma_read_uint32(handle, &v3);
+    CHECK_EQ(v2, 0x05060708);
+    CHECK_EQ(v3, 0x090A0B0C);
+}
+
 void test_string(PHandle* handle)
 {
     char* s1 = "Hello World!\n";
@@ -304,7 +320,6 @@ void test_string(PHandle* handle)
 
     printf("[TESTS] string testing, tring output order: ");
 
-    pesma_buffer_sync(handle);
     char buf[1028];
 
     pesma_read_bytestream(handle, buf, strlen(s1));
@@ -336,7 +351,6 @@ void test_uint16(PHandle* handle)
 
     printf("[TESTS] Uint16 testing, uint16 output order: ");
 
-    pesma_buffer_sync(handle);
 
     uint16_t c;
     pesma_read_uint16(handle, &c);
@@ -364,7 +378,6 @@ void test_char(PHandle* handle)
 
     printf("[TESTS] Char testing, chars output order: ");
 
-    pesma_buffer_sync(handle);
     char c;
     pesma_read_char(handle, &c);
     printf("%c,", c);
@@ -388,6 +401,7 @@ int tests_read_write(PHandle* handle)
     test_string(handle);
     test_mixed(handle);
     test_endianness(handle);
+    test_interleaved_read_write(handle);
     return 0;
 }
 
@@ -413,11 +427,11 @@ int tests_server(void)
         return 1;
     }
 
-    pesma_recv(client, client->read_buffer.size);
+    pesma_recv(client, pesma_internal_get_rbuff(client)->size);
 
-    char* buffer = malloc(client->read_buffer.used + 1);
-    memset(buffer, 0, client->read_buffer.used + 1);
-    memcpy(buffer, client->read_buffer.data, client->read_buffer.used);
+    char* buffer = malloc(pesma_internal_get_rbuff(client)->used + 1);
+    memset(buffer, 0, pesma_internal_get_rbuff(client)->used + 1);
+    memcpy(buffer, pesma_internal_get_rbuff(client)->data, pesma_internal_get_rbuff(client)->used);
     printString(buffer);
     printf("\n");
     free(buffer);
@@ -426,7 +440,7 @@ int tests_server(void)
         "HTTP/1.0 200 OK\r\n" "Server: pesma-c\r\n" "Content-type: text/html\r\n\r\n" "<html>" "hel" "lo," " world</" "html>\r\n";
 
     pesma_write_bytestream(client, resp, sizeof(resp) - 1);
-    pesma_send(client, client->write_buffer.used);
+    pesma_send(client, pesma_internal_get_wbuff(client)->used);
 
     pesma_handle_free(client);
     pesma_handle_free(serv);

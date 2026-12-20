@@ -20,8 +20,8 @@ CFLAGS += -Wall -Wextra -Wpedantic
 
 SANITIZE ?= 0
 ifeq ($(SANITIZE),1)
-    CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer
-    LDFLAGS += -fsanitize=address,undefined
+    CFLAGS  += -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+    LDFLAGS += -fsanitize=address,undefined -fno-sanitize-recover=all
 endif
 
 .PHONY: clean all test memcheck
