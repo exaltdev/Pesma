@@ -5,7 +5,6 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <sys/types.h>
-#include <string.h>
 
 /* Handle type enums */
 typedef enum {
@@ -21,9 +20,8 @@ typedef enum {
     P_TCP_CONNECTION,
     P_UDP
 } PSocketType;
-#define PESMA_TYPES // include here for internal file
 
-#include "pesma_internal.h"
+typedef struct PHandle PHandle;
 
 #ifndef PATH_MAX
     #define PATH_MAX 4096

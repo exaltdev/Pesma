@@ -1,8 +1,9 @@
-#include "pesma.h"
+#include "pesma_internal.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <string.h>
 
 /* Utilities */
 
@@ -13,12 +14,11 @@ PType pesma_handle_get_type(PHandle* handle)
 
 PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
 {
-    PHandle* handle = malloc(sizeof(*handle));
+    PHandle* handle = calloc(sizeof(*handle),1);
     if(!handle) {
-        fprintf(stderr, "[PESMA] handle creation: malloc fail\n");
+        fprintf(stderr, "[PESMA] handle creation: calloc fail (handle)\n");
         return NULL;
     }
-    memset(handle, 0, sizeof(*handle));
     handle->type = type;
     handle->backend.file.fd = -1;
     handle->backend.socket.fd = -1;
@@ -26,7 +26,7 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
     PBuffer* buff = pesma_internal_get_wbuff(handle);
     uint8_t* data = calloc(buffer_size, 1);
     if(data == NULL) {
-        fprintf(stderr, "[PESMA] handle creation: calloc fail\n");
+        fprintf(stderr, "[PESMA] handle creation: calloc fail (buffer)\n");
         pesma_handle_free(handle);
         return NULL;
     }
@@ -42,7 +42,7 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
     buff = pesma_internal_get_rbuff(handle);
     data = calloc(buffer_size, 1);
     if(data == NULL) {
-        fprintf(stderr, "[PESMA] handle creation: calloc fail\n");
+        fprintf(stderr, "[PESMA] handle creation: calloc fail (buffer)\n");
         pesma_handle_free(handle);
         return NULL;
     }

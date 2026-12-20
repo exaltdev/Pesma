@@ -1,4 +1,4 @@
-#include "pesma.h"
+#include "pesma_internal.h"
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -95,13 +95,20 @@ void test_endianness(PHandle* handle)
 {
     pesma_write_uint32(handle, 0x01020304);
 
-    printf("[TESTS] Endianess test \n\n");
-    uint8_t* data = pesma_internal_get_wbuff(handle)->data;
-    CHECK_EQ(data[0], 0x01); /* MSB first */
-    CHECK_EQ(data[1], 0x02);
-    CHECK_EQ(data[2], 0x03);
-    CHECK_EQ(data[3], 0x04); /* LSB last */
-    printf("[TESTS] Endianess test concluded \n\n");
+    printf("[TESTS] Endianess test\n\n");
+
+    uint8_t b0, b1, b2, b3;
+    pesma_read_uint8(handle, &b0);
+    pesma_read_uint8(handle, &b1);
+    pesma_read_uint8(handle, &b2);
+    pesma_read_uint8(handle, &b3);
+
+    CHECK_EQ(b0, 0x01); /* MSB first */
+    CHECK_EQ(b1, 0x02);
+    CHECK_EQ(b2, 0x03);
+    CHECK_EQ(b3, 0x04); /* LSB last */
+
+    printf("[TESTS] Endianess test concluded\n\n");
 
     pesma_buffer_clear(handle, 'w');
     pesma_buffer_clear(handle, 'r');
@@ -125,7 +132,7 @@ void test_rdwr_file()
     char* str2 = "END";
 
     printf(
-        "[TESTS] Mixed test. in order: string %s, char %c, int8 %d, uint32 %u, uint16 %u, int64 " "%ld, string %s\n",
+        "[TESTS] Mixed test.  inputs in order: string %s, char %c, int8 %d, uint32 %u, uint16 %u, int64 " "%ld, string %s\n",
         str,
         p,
         i8,
@@ -147,33 +154,33 @@ void test_rdwr_file()
     pesma_send(handle, bytecount);
     pesma_file_seek(handle, 0, SEEK_SET);
 
-    printf(" [TESTS] Mixed test. outputs in order:");
+    printf("[TESTS] Mixed test. outputs in order:");
 
     pesma_recv(handle, bytecount);
 
     char buf[1024];
     pesma_read_bytestream(handle, buf, strlen(str));
     buf[strlen(str)] = '\0';
-    printf("%s,", buf);
+    printf(" string %s,", buf);
     char c;
     pesma_read_char(handle, &c);
-    printf("%c,", c);
+    printf(" char %c,", c);
     int8_t a;
     pesma_read_int8(handle, &a);
-    printf("%d,", a);
+    printf(" int8 %d,", a);
     uint32_t b;
     pesma_read_uint32(handle, &b);
-    printf("%u,", b);
+    printf(" uint32 %u,", b);
     uint16_t d;
     pesma_read_uint16(handle, &d);
-    printf("%u,", d);
+    printf(" uint16 %u,", d);
     int64_t e;
     pesma_read_int64(handle, &e);
-    printf("%ld,", e);
+    printf(" int64 %ld,", e);
 
     pesma_read_bytestream(handle, buf, strlen(str2));
     buf[strlen(str2)] = '\0';
-    printf("%s", buf);
+    printf(" string %s\n", buf);
 
     pesma_buffer_clear(handle, 'w');
     pesma_buffer_clear(handle, 'r');

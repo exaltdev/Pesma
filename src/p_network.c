@@ -1,4 +1,4 @@
-#include "pesma.h"
+#include "pesma_internal.h"
 
 #include <arpa/inet.h>
 #include <errno.h>

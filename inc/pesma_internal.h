@@ -6,11 +6,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <sys/socket.h>
-
-#ifndef PESMA_TYPES
-    #define PType       uint8_t
-    #define PSocketType uint8_t // shutting up the IDE (internal include remedy)
-#endif
+#include "pesma.h"
 
 #define P_SOCKET_BUFFER_SIZE   65536
 #define FILE_BUFFER_SIZE       65536
@@ -59,8 +55,6 @@ struct PHandle {
         PFileInternal   file;
     } backend;
 };
-
-typedef struct PHandle PHandle;
 
 #ifdef __cplusplus
 extern "C" {
