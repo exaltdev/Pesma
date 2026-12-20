@@ -61,7 +61,7 @@ extern "C" {
 #endif
 
 /* Internal helper functions */
-PHandle* pesma_internal_handle_create (PType type, size_t buffer_size);
+PHandle* pesma_internal_handle_create(PType type, size_t buffer_size);
 
 /* Internal buffer getters*/
 
@@ -78,8 +78,8 @@ inline static PBuffer* pesma_internal_get_wbuff(
 }
 
 /* Endianess converters */
-void pesma_internal_be_to_value (const uint8_t* in, size_t size, void* value);
-void pesma_internal_value_to_be (uint8_t* out, size_t size, void* value);
+void pesma_internal_be_to_value(const uint8_t* in, size_t size, void* value);
+void pesma_internal_value_to_be(uint8_t* out, size_t size, void* value);
 
 #ifdef __cplusplus
 }
