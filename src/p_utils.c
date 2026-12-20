@@ -1,9 +1,9 @@
 #include "pesma_internal.h"
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <string.h>
 
 /* Utilities */
 
@@ -14,7 +14,7 @@ PType pesma_handle_get_type(PHandle* handle)
 
 PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
 {
-    PHandle* handle = calloc(sizeof(*handle),1);
+    PHandle* handle = calloc(sizeof(*handle), 1);
     if(!handle) {
         fprintf(stderr, "[PESMA] handle creation: calloc fail (handle)\n");
         return NULL;
@@ -102,13 +102,17 @@ int pesma_buffer_clear(PHandle* handle, char type)
     return 0;
 }
 
-size_t pesma_readable_bytes(PHandle* handle){
-    if(!handle)return -1;
+size_t pesma_readable_bytes(PHandle* handle)
+{
+    if(!handle)
+        return -1;
     return pesma_internal_get_rbuff(handle)->used;
 }
 
-size_t pesma_writeable_bytes(PHandle* handle){
-    if(!handle)return -1;
+size_t pesma_writeable_bytes(PHandle* handle)
+{
+    if(!handle)
+        return -1;
     return pesma_internal_get_wbuff(handle)->size - pesma_internal_get_wbuff(handle)->size;
 }
 

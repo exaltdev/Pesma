@@ -131,15 +131,14 @@ void test_rdwr_file()
     int64_t i64 = -1;
     char* str2 = "END";
 
-    printf(
-        "[TESTS] Mixed test.  inputs in order: string %s, char %c, int8 %d, uint32 %u, uint16 %u, int64 " "%ld, string %s\n",
-        str,
-        p,
-        i8,
-        u32,
-        u16,
-        i64,
-        str2);
+    printf("[TESTS] Mixed test.  inputs in order: ");
+    printf("string %s, ", str);
+    printf("char %c, ", p);
+    printf("int8 %d, ", i8);
+    printf("uint32 %u, ", u32);
+    printf("uint16 %u, ", u16);
+    printf("int64 %ld, ", i64);
+    printf("string %s\n", str2);
 
     pesma_write_bytestream(handle, str, strlen(str));
     pesma_write_char(handle, p);
