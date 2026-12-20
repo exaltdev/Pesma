@@ -102,6 +102,16 @@ int pesma_buffer_clear(PHandle* handle, char type)
     return 0;
 }
 
+size_t pesma_readable_bytes(PHandle* handle){
+    if(!handle)return -1;
+    return pesma_internal_get_rbuff(handle)->used;
+}
+
+size_t pesma_writeable_bytes(PHandle* handle){
+    if(!handle)return -1;
+    return pesma_internal_get_wbuff(handle)->size - pesma_internal_get_wbuff(handle)->size;
+}
+
 /* Memory buffer (FIFO) */
 
 PHandle* pesma_buffer_create(size_t capacity)
@@ -223,18 +233,6 @@ void pesma_internal_value_to_be(uint8_t* out, size_t size, void* value)
     else {
         memcpy(out, bytes, size);
     }
-}
-
-/* Internal buffer getters*/
-
-PBuffer* pesma_internal_get_rbuff(PHandle* handle)
-{
-    return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.read_buffer;
-}
-
-PBuffer* pesma_internal_get_wbuff(PHandle* handle)
-{
-    return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.write_buffer;
 }
 
 /* Typed write helpers */

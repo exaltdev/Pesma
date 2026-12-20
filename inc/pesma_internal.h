@@ -63,12 +63,21 @@ extern "C" {
 /* Internal helper functions */
 PHandle* pesma_internal_handle_create (PType type, size_t buffer_size);
 
-PBuffer* pesma_internal_get_rbuff (PHandle* handle);
-PBuffer* pesma_internal_get_wbuff (PHandle* handle);
+/* Internal buffer getters*/
 
-ssize_t pesma_internal_write (PHandle* handle, size_t type_size, void* value, const char* message);
-ssize_t pesma_internal_read (PHandle* handle, size_t type_size, void* value, const char* message);
+inline static PBuffer* pesma_internal_get_rbuff(
+    PHandle* handle)
+{
+    return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.read_buffer;
+}
 
+inline static PBuffer* pesma_internal_get_wbuff(
+    PHandle* handle)
+{
+    return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.write_buffer;
+}
+
+/* Endianess converters */
 void pesma_internal_be_to_value (const uint8_t* in, size_t size, void* value);
 void pesma_internal_value_to_be (uint8_t* out, size_t size, void* value);
 

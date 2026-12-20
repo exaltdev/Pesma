@@ -157,7 +157,10 @@ PHandle* pesma_tcp_accept(PHandle* handle)
     addr_size = sizeof(client_addr);
     sockCli = accept(handle->backend.socket.fd, (struct sockaddr*) &client_addr, &addr_size);
     if(sockCli == -1) {
-        fprintf(stderr, "[PESMA] accept: %s\n", strerror(errno));
+        // EINVAL from shutdown(SHUT_RDWR)
+        if(errno != EINVAL) {
+            fprintf(stderr, "[PESMA] accept: %s\n", strerror(errno));
+        }
         return NULL;
     }
 
@@ -290,7 +293,8 @@ int pesma_socket_get_local(PHandle* handle, char* ip_str, size_t ip_len, uint16_
 
     struct sockaddr_storage addr;
     socklen_t addr_len = sizeof(addr);
-    getsockname(handle->backend.socket.fd, (struct sockaddr*) &addr, &addr_len);
+    if(getsockname(handle->backend.socket.fd, (struct sockaddr*) &addr, &addr_len) == -1)
+        return -1;
 
     struct sockaddr_in* addr_in = (struct sockaddr_in*) &addr;
     inet_ntop(AF_INET, &addr_in->sin_addr, ip_str, ip_len);

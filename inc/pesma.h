@@ -69,13 +69,11 @@ PHandle* pesma_buffer_create (size_t capacity); // create memory buffer
 
 /* Utilities
 Query type/state, network wait, buffer operations */
-PType pesma_handle_get_type (PHandle* handle); // get handle type
-int   pesma_network_wait (PHandle* handle,
-                          bool     wait_for_read,
-                          bool     wait_for_write,
-                          int      timeout_ms);             // wait until readable/writable
-int   pesma_handle_free (PHandle* handle);             // close socket/file/buffer and free
-int   pesma_buffer_clear (PHandle* handle, char type); // clears selected buffer in handle
+PType  pesma_handle_get_type (PHandle* handle);         // get handle type
+size_t pesma_readable_bytes (PHandle* handle);          // get bytes in buffer
+size_t pesma_writeable_bytes (PHandle* handle);         // get space to the end of buffer
+int    pesma_handle_free (PHandle* handle);             // close socket/file/buffer and free
+int    pesma_buffer_clear (PHandle* handle, char type); // clears selected buffer in handle
 
 /* Universal send/recv functions
 Read/write to socket/file/buffer/etc...*/
