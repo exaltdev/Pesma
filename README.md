@@ -1,90 +1,268 @@
-# Pesma - Portable Endian-Safe Memory Abstraction
+# Pesma
 
-A C library providing endian-independent I/O abstractions for sockets, files, and memory buffers. Pesma simplifies working with different data sources by offering a unified interface with buffered, typed read/write operations.
+A small C99 library for building wire protocols.
+
+Pesma handles the byte transport — TCP sockets, files, FIFOs, and in-memory
+buffers — behind one opaque handle type with endianness-correct typed I/O.
+
+This is meant to allow developers to write any needed protocol with verbose, typed
+read write functions. The API in principle behaves the same whether the 
+handle is bound to a socket, file or buffer.
+
+---
 
 ## Features
 
-- Endian-independent I/O - Write and read primitive types without worrying about byte order
-- Unified buffer system - All handles use consistent read/write buffers
-- Multiple backends - TCP, UDP, file, and memory buffer support through a single interface
-- Typed operations - Write/read integers, floats, doubles, characters, and strings directly
-- Simple API - Consistent function naming and behavior across all handle types
+- **One API, four backends.** TCP sockets, files, FIFOs, and memory buffers
+  all flow through the same `pesma_read_*` / `pesma_write_*` typed helpers.
+- **Opaque handles.** `pesma.h` forward-declares `PHandle`; the struct
+  layout is not a compatibility promise.
+- **Endianness as a feature.** Every typed write emits big-endian bytes;
+  every typed read decodes big-endian back to host order. Your protocol
+  is portable by construction.
+- **Typed I/O helpers** for `int8/16/32/64`, `uint8/16/32/64`, `float`,
+  `double`, `char`, and raw byte streams.
+- **POSIX-faithful file API.** `pesma_file_open` takes `open(2)` flags
+  and `mode_t`, not string modes.
+- **Thread-friendly.** Handles are I/O primitives — you compose them into
+  threads or event loops as your architecture demands.
+- **CMake FetchContent-ready.** `GIT_REPOSITORY` + `GIT_TAG <ver>`, zero
+  external dependencies.
 
-## Status
+---
 
-- [x] Typed read/write operations
-- [x] Memory buffer handles
-- [x] File I/O handles
-- [x] Unified send/recv interface
-- [ ] TCP/UDP networking (WIP)
-- [ ] epoll integration (TODO)
-- [ ] OpenSSL/TLS support (TODO)
+## Design decisions
 
-## Building
+
+- **Why up-to-n `pesma_recv` / `pesma_send`?** One syscall per call,
+  return whatever arrived. Callers loop for "exactly n". This keeps the
+  library out of the blocking-vs-nonblocking decision — that belongs in
+  the wrapper layer where the application has context. The consumer can
+  and is encouraged to write a wrapper if they need "exactly n" bytes,
+  which is done similarly to basic send/recv architecture
+
+
+- **Why POSIX `open(2)` flags instead of `fopen`-style string modes?**
+  Strings conflate four orthogonal concerns (`O_RDWR` / `O_WRONLY`,
+  `O_CREAT`, `O_TRUNC`, `O_APPEND`). stdio has no way to express "create
+  if missing, don't truncate" — a pattern real code needs constantly.
+  The original spec (v0.1) had a string mode parser, but POSIX flags
+  turned out to be more ergonomic.
+
+- **Why endianness in the library, not the caller?** Wire format is not
+  host-native. Making the caller do their own byte-swap is asking for a
+  bug. `pesma_write_uint32` writes big-endian; the library owns this.
+  If host byte order writes exist, `pesma_write_bytestream` allows for
+  raw byte transport.
+
+- **Why opaque handles?** The alternative — exposing `struct PHandle` —
+  freezes every internal field forever. Opacity means the buffer model,
+  the union layout, the fd storage can all change without breaking
+  consumers. Consumers can query buffer space to read/write with 
+  `pesma_readable/writable_bytes` helpers. As `pesma_send/recv` already
+  returns bytes count read/wrote, theese 2 helpers are the only ones
+  needed to keep state
+
+- **Why one ring for buffer handles, two for sockets/files?** A buffer
+  handle has no latency to bridge; writes are immediately readable.
+  Sockets and files need separate read and write rings because bytes 
+  arrive from the OS at unpredictable times into a receive ring and 
+  leave into a send ring on their own schedules. An architecture of
+  two buffers was tried in a previous version (v0.2), but it proved
+  unmanagable with conventional methods
+
+---
+
+## Build
+
+### Dependencies
+
+- C99 compiler (GCC or Clang)
+- POSIX environment (Linux tested; other POSIX should work but untested)
+- CMake 3.15 or newer (only for consumers / installation — local dev build uses `make`)
+
+### From source
 
 ```bash
-git clone https://github.com/exaltdev/Pesma.git
-cd Pesma
-make
+make            # builds build/libpesma.so and build/pesma_test
+make test       # runs the test suite
+make memcheck   # runs tests under valgrind
+make clean      # removes build/ and src/obj/
 ```
-This builds both the .so shared library and testing with the pesma_tests executable.
-If you have bear installed you can run the build.sh script which runs bear -- make.
+
+### Via CMake FetchContent
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(pesma
+    GIT_REPOSITORY https://github.com/exaltdev/Pesma.git
+    GIT_TAG        v0.2
+)
+FetchContent_MakeAvailable(pesma)
+
+target_link_libraries(your_target PRIVATE pesma)
+```
+
+### System-wide installation
+
+Not yet supported. The `CMakeLists.txt` includes
+`install()` rules, but they haven't been validated against a downstream
+consumer project using `find_package(Pesma)`. For now, use FetchContent, 
+it's the tested path.
+
+If you want to test the install rules locally anyway:
+
 ```bash
-./build.sh
+cmake -B build-cmake -S .
+cmake --build build-cmake
+cmake --install build-cmake --prefix /usr/local
 ```
 
-## Quick Start
+---
 
-Pesma uses a two-phase I/O model. First build your message in the write buffer using typed functions, then send the buffer to its destination.
+## Quickstart
+
+### Buffer round trip (no network/file)
+
+```c
+#include "pesma.h"
+#include <stdio.h>
+#include <stdint.h>
+
+int main(void) {
+    PHandle* h = pesma_buffer_create(1024);
+    if (!h) return 1;
+
+    pesma_write_uint32(h, 0xDEADBEEF);
+    if (pesma_readable_bytes(h) != 4) { printf("fail\n"); return 1; }
+
+    uint32_t v = 0;
+    pesma_read_uint32(h, &v);
+    printf("read back: 0x%08X\n", v);  /* 0xDEADBEEF */
+
+    pesma_handle_free(h);
+    return 0;
+}
+```
+
+### TCP Echo server
+
+```c
+#include "pesma.h"
+#include <stdio.h>
+#include <stdint.h>
+
+int main(void) {
+    PHandle* server = pesma_tcp_listen(8080);
+    if (!server) return 1;
+
+    PHandle* client = pesma_tcp_accept(server);
+    if (!client) { pesma_handle_free(server); return 1; }
+
+    pesma_recv(client, 64);
+    size_t n = pesma_readable_bytes(client);
+    char buf[64] = {0};
+    pesma_read_bytestream(client, buf, n);
+    printf("got: %s\n", buf);
+
+    pesma_write_bytestream(client, buf, n);
+    pesma_send(client, n);
+
+    pesma_handle_free(client);
+    pesma_handle_free(server);
+    return 0;
+}
+```
+
+### TCP Client
 
 ```c
 #include "pesma.h"
 
-int main() {
-PHandle* handle = pesma_buffer_create(1024);
+int main(void) {
+    PHandle* h = pesma_tcp_connect("127.0.0.1", 8080);
+    if (!h) return 1;
 
-// Phase 1: Build message in buffer
-pesma_write_int32(handle, 42);
-pesma_write_float(handle, 3.14f);
-pesma_write_string(handle, "Hello, World!");
+    pesma_write_bytestream(h, "hello", 5);
+    pesma_send(h, 5);
 
-// Phase 2: Send the buffer
-pesma_buffer_sync(handle); // syncs usage of the buffer
-pesma_send(handle, handle->write_buffer.used);
-
-pesma_handle_free(handle);
-return 0;
+    pesma_handle_free(h);
+    return 0;
 }
 ```
 
-Reading reads into the internal read buffer, from which you extract your needed types 
+---
 
-```C
-#include "pesma.h"
-#include <stdio.h>
+## Full API
 
-int main() {
-PHandle* handle = pesma_file_open("data.bin", "r");
+See **`inc/pesma.h`** for the complete public API with doc comments.
 
-// Phase 1: Fill read buffer from source
-pesma_recv(handle, 1024);
+Categories:
 
-// Phase 2: Extract typed values
-int32_t count = pesma_read_int32(handle);
-float temperature = pesma_read_float(handle);
+- **TCP sockets** — `pesma_tcp_connect`, `pesma_tcp_listen`, `pesma_tcp_accept`
+- **Socket utilities** — `pesma_socket_shutdown`, `set_nonblock`,
+  `set_reuseaddr`, `set_keepalive`, `set_nodelay`, `get_error`, `get_peer`,
+  `get_local`
+- **File / FIFO** — `pesma_file_open`, `pesma_fifo_open`, `pesma_file_size`,
+  `pesma_file_seek`, `pesma_file_tell`
+- **Buffer** — `pesma_buffer_create`, `pesma_buffer_clear`
+- **Typed I/O** — `pesma_read_*` / `pesma_write_*` for all primitive types
+- **Byte I/O** — `pesma_send`, `pesma_recv`, `pesma_read_bytestream`,
+  `pesma_write_bytestream`
+- **Space queries** — `pesma_readable_bytes`, `pesma_writable_bytes`
+- **Utilities** — `pesma_handle_get_type`, `pesma_handle_free`
 
-char name[64];
-pesma_read_string(handle, name, sizeof(name));
+---
 
-printf("Count: %d, Temperature: %.2f, Name: %s\n", count, temperature, name);
+## Status
 
-pesma_handle_free(handle);
-return 0;
-}
-```
+**v0.2 is the current stable pin.** It has:
 
-The library handles endianness internally. You write and read values in native byte order and the library converts to a consistent big-endian byte order in the buffer. Data written on a little-endian machine can be read correctly on a big-endian machine.
+- TCP sockets (client, server, accept, full socket options)
+- File I/O with POSIX flags
+- FIFO I/O with POSIX flags
+- Memory buffer FIFOs
+- Full typed I/O with endianness handling
+- Opaque handles
+
+**v0.3 in progress.** Adds:
+
+- Fully opaque `PHandle` (compiler-enforced, `pesma.h` alone is sufficient
+  for consumers)
+- Unified buffer semantics (single ring for `P_TYPE_BUFFER`, no sync required)
+- `pesma_readable_bytes` / `pesma_writable_bytes` public space queries
+- FIFO hardening (type verification after open)
+- `pesma_network_wait` (single-fd poll wrapper)
+- UDP (four functions)
+
+
+**Pre-1.0.** API may change between minor versions. `v0.2` is pinned;
+`v0.3` will be the next breaking-tag pin once UDP and `network_wait` land.
+
+---
+
+## Known limitations
+
+- **UDP**: declared in `pesma.h`, not yet implemented (functions return
+  NULL / -1).
+- **`pesma_network_wait`**: declared in `pesma.h`, not yet implemented.
+- **IPv4 only**: `pesma_tcp_connect`, `pesma_tcp_listen`, and the socket
+  getters cast to `sockaddr_in` unconditionally. IPv6 support is planned
+  for a later version.
+- **No TLS**: transport is plaintext. TLS via `dlopen("libssl.so")` is a
+  possible future option (would keep the library dependency-free) but not
+  currently implemented.
+- **Linux tested only**: POSIX.1-2008 / `_POSIX_C_SOURCE=200809L`. Other
+  POSIX systems should work but are untested.
+
+---
 
 ## License
 
-Check the LICENSE file for the license.
+MIT. See [LICENSE](LICENSE) for full text.
+
+---
+
+## Author
+
+Milan Minic (exaltdev)
