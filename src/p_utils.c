@@ -95,7 +95,6 @@ int pesma_buffer_clear(PHandle* handle, char type)
         return -1;
     }
 
-    memset(buff->data, 0, buff->size);
     buff->used = 0;
     buff->front = 0;
     buff->back = 0;
