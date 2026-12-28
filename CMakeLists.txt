@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.15)
 project(Pesma VERSION 0.1.0 LANGUAGES C)
 
 add_library(pesma SHARED
-    src/p_buffer.c
     src/p_file.c
     src/p_network.c
     src/p_utils.c

@@ -205,12 +205,13 @@ Categories:
   `get_local`
 - **File / FIFO** — `pesma_file_open`, `pesma_fifo_open`, `pesma_file_size`,
   `pesma_file_seek`, `pesma_file_tell`
-- **Buffer** — `pesma_buffer_create`, `pesma_buffer_clear`
+- **Buffer** — `pesma_buffer_create`
 - **Typed I/O** — `pesma_read_*` / `pesma_write_*` for all primitive types
 - **Byte I/O** — `pesma_send`, `pesma_recv`, `pesma_read_bytestream`,
   `pesma_write_bytestream`
 - **Space queries** — `pesma_readable_bytes`, `pesma_writable_bytes`
-- **Utilities** — `pesma_handle_get_type`, `pesma_handle_free`
+- **Utilities** — `pesma_handle_get_type`, `pesma_handle_free`, `pesma_buffer_clear`
+
 
 ---
 
