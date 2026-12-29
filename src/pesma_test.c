@@ -7,6 +7,10 @@
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 
 int counter = 0;
 int g_failures = 0;
@@ -312,6 +316,84 @@ void test_interleaved_read_write(PHandle* handle)
     CHECK_EQ(v3, 0x090A0B0C);
 }
 
+void test_fifo_rejects_directory(void)
+{
+    printf("[TESTS] FIFO rejects directory\n");
+
+    PHandle* h = pesma_fifo_open("/tmp", O_RDONLY, 0644);
+    CHECK_EQ(h == NULL, 1);
+    if(h) pesma_handle_free(h);
+
+    printf("[TESTS] FIFO rejects directory OK\n\n");
+}
+
+void test_fifo_rejects_regular_file(void)
+{
+    printf("[TESTS] FIFO rejects regular file\n");
+
+    FILE* f = fopen("not_a_fifo.txt", "w");
+    if(!f) { printf("Cannot create test file\n"); return; }
+    fputs("test", f);
+    fclose(f);
+
+    PHandle* h = pesma_fifo_open("not_a_fifo.txt", O_RDONLY, 0644);
+    CHECK_EQ(h == NULL, 1);
+    if(h) pesma_handle_free(h);
+
+    remove("not_a_fifo.txt");
+    printf("[TESTS] FIFO rejects regular file OK\n\n");
+}
+
+void test_fifo_rejects_nonexistent_parent(void)
+{
+    printf("[TESTS] FIFO rejects nonexistent parent\n");
+
+    PHandle* h = pesma_fifo_open("/nonexistent_dir_xyz/foo", O_RDONLY, 0644);
+    CHECK_EQ(h == NULL, 1);
+    if(h) pesma_handle_free(h);
+
+    printf("[TESTS] FIFO rejects nonexistent parent OK\n\n");
+}
+
+void test_fifo_roundtrip(void)
+{
+    printf("[TESTS] FIFO roundtrip (fork)\n");
+
+    const char* fifo_path = "test.fifo";
+    remove(fifo_path);  /* clear any leftover from a previous run */
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        /* Child: writer */
+        PHandle* h = pesma_fifo_open(fifo_path, O_WRONLY, 0666);
+        if(!h) exit(1);
+
+        pesma_write_uint32(h, 0xCAFEBABE);
+        if(pesma_send(h, 4) != 4) { pesma_handle_free(h); exit(2); }
+        pesma_handle_free(h);
+        exit(0);
+    }
+
+    /* Parent: reader */
+    PHandle* h = pesma_fifo_open(fifo_path, O_RDONLY, 0666);
+    CHECK_EQ(h != NULL, 1);
+    if(h) {
+        pesma_recv(h, 4);
+        uint32_t v = 0;
+        pesma_read_uint32(h, &v);
+        CHECK_EQ(v, 0xCAFEBABE);
+        pesma_handle_free(h);
+    }
+
+    int status = 0;
+    waitpid(pid, &status, 0);
+    int child_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    CHECK_EQ(child_ok, 1);
+
+    remove(fifo_path);
+    printf("[TESTS] FIFO roundtrip OK\n\n");
+}
+
 void test_string(PHandle* handle)
 {
     char* s1 = "Hello World!\n";
@@ -416,6 +498,10 @@ int tests_file()
     test_write();
     test_read();
     test_rdwr_file();
+    test_fifo_rejects_regular_file();
+    test_fifo_rejects_directory();
+    test_fifo_rejects_nonexistent_parent();
+    test_fifo_roundtrip();
     return 0;
 }
 

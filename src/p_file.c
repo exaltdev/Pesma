@@ -38,10 +38,24 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
     if(mkfifo(path, mode) == -1 && errno != EEXIST) {
         return NULL;  //EACCES, ENOENT, etc.
     }
-
+    
+    struct stat buff;
     int fd = open(path, flags);
+    
     if(fd == -1)
         return NULL;
+
+    if(fstat(fd,&buff)==-1){
+        close(fd);
+        return NULL;
+    }
+    if(!S_ISFIFO(buff.st_mode)){
+        int saved = errno;
+        close(fd);
+        errno = saved;
+        return NULL;
+    }
+
     handle = pesma_internal_handle_create(P_TYPE_FILE, FILE_BUFFER_SIZE);
 
     handle->backend.file.fd = fd;
