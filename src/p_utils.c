@@ -8,7 +8,11 @@
 /* Utilities */
 
 PType pesma_handle_get_type(PHandle* handle)
-{ return handle->type; }
+{
+    if(!handle)
+        return -1;
+    return handle->type;
+}
 
 PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
 {
@@ -83,6 +87,8 @@ int pesma_handle_free(PHandle* handle)
 
 int pesma_buffer_clear(PHandle* handle, char type)
 {
+    if(!handle)
+        return -1;
     PBuffer* buff;
     if(type == 'w')
         buff = pesma_internal_get_wbuff(handle);
@@ -110,7 +116,7 @@ size_t pesma_writeable_bytes(PHandle* handle)
 {
     if(!handle)
         return -1;
-    return pesma_internal_get_wbuff(handle)->size - pesma_internal_get_wbuff(handle)->size;
+    return pesma_internal_get_wbuff(handle)->size - pesma_internal_get_wbuff(handle)->used;
 }
 
 /* Memory buffer (FIFO) */
@@ -179,6 +185,11 @@ ssize_t pesma_recv(PHandle* handle, size_t len)
 
 ssize_t pesma_send(PHandle* handle, size_t len)
 {
+    if(!handle) {
+        fprintf(stderr, "[PESMA] recv: NULL handle\n");
+        return -1;
+    }
+
     if(handle->type == P_TYPE_BUFFER)
         return 0;
 

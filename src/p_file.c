@@ -30,7 +30,7 @@ PHandle* pesma_file_open(const char* path, int flags, mode_t mode)
     if(!handle->backend.file.path) {
         fprintf(stderr, "[PESMA] malloc fail\n");
         close(fd);
-        free(handle);
+        pesma_handle_free(handle);
         return NULL;
     }
     return handle;
@@ -73,7 +73,7 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
     if(!handle->backend.file.path) {
         fprintf(stderr, "[PESMA] malloc fail\n");
         close(fd);
-        free(handle);
+        pesma_handle_free(handle);
         return NULL;
     }
     return handle;
@@ -81,6 +81,10 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
 
 off_t pesma_file_size(PHandle* handle)
 {
+    if(!handle)
+        return -1;
+
+
     off_t current = lseek(handle->backend.file.fd, 0, SEEK_CUR);
     if(current == -1)
         return -1;
@@ -96,7 +100,15 @@ off_t pesma_file_size(PHandle* handle)
 }
 
 off_t pesma_file_seek(PHandle* handle, off_t offset, int whence)
-{ return lseek(handle->backend.file.fd, offset, whence); }
+{
+    if(!handle)
+        return -1;
+    return lseek(handle->backend.file.fd, offset, whence);
+}
 
 off_t pesma_file_tell(PHandle* handle)
-{ return lseek(handle->backend.file.fd, 0, SEEK_CUR); }
+{
+    if(!handle)
+        return -1;
+    return lseek(handle->backend.file.fd, 0, SEEK_CUR);
+}

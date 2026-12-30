@@ -160,6 +160,9 @@ PHandle* pesma_tcp_accept(PHandle* handle)
     socklen_t addr_size;
     struct sockaddr_in client_addr;
 
+    if(!handle)
+        return NULL;
+
     if(handle->type != P_TYPE_SOCKET || handle->backend.socket.type != P_TCP_SERVER) {
         fprintf(stderr, "[PESMA] accept: handle isn't a listening socket\n");
         return NULL;
@@ -177,7 +180,7 @@ PHandle* pesma_tcp_accept(PHandle* handle)
 
     client_handle = pesma_internal_handle_create(P_TYPE_SOCKET, P_SOCKET_BUFFER_SIZE);
 
-    if(!handle) {
+    if(!client_handle) {
         close(sockCli);
         return NULL;
     }
