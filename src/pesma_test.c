@@ -1,16 +1,15 @@
 #include "pesma_internal.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/types.h>
-#include <unistd.h>
-#include <errno.h>
-#include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 int counter = 0;
 int g_failures = 0;
@@ -24,6 +23,13 @@ void test_socket_get_error(void);
 
 void printString(char* string);
 void printChar(unsigned char c);
+
+/* Poll tests */
+void test_poll_guards(void);
+void test_poll_single_socket_idle(void);
+void test_poll_single_socket_data(void);
+void test_poll_single_fifo_timeout(void);
+void test_poll_multi_two_fifos(void);
 
 int main(int argc, char** argv)
 {
@@ -48,6 +54,12 @@ int main(int argc, char** argv)
     test_tcp_pingpong();
 
     test_socket_get_error();
+
+    test_poll_guards();
+    test_poll_single_socket_idle();
+    test_poll_single_socket_data();
+    test_poll_single_fifo_timeout();
+    test_poll_multi_two_fifos();
 
     return g_failures ? 1 : 0;
 }
@@ -246,15 +258,14 @@ void test_mixed(PHandle* handle)
     int64_t i64 = -1;
     char* str2 = "END";
 
-    printf(
-        "[TESTS] Mixed test. in order: string %s, char %c, int8 %d, uint32 %u, uint16 %u, int64 " "%ld, string %s\n",
-        str,
-        p,
-        i8,
-        u32,
-        u16,
-        i64,
-        str2);
+    printf("[TESTS] Mixed test. in order: ");
+    printf("string %s, ", str);
+    printf("char %c, ", p);
+    printf("int8 %d, ", i8);
+    printf("uint32 %u, ", u32);
+    printf("uint16 %u, ", u16);
+    printf("int64 %ld, ", i64);
+    printf("string %s\n", str2);
 
     pesma_write_bytestream(handle, str, strlen(str));
     pesma_write_char(handle, p);
@@ -322,7 +333,8 @@ void test_fifo_rejects_directory(void)
 
     PHandle* h = pesma_fifo_open("/tmp", O_RDONLY, 0644);
     CHECK_EQ(h == NULL, 1);
-    if(h) pesma_handle_free(h);
+    if(h)
+        pesma_handle_free(h);
 
     printf("[TESTS] FIFO rejects directory OK\n\n");
 }
@@ -332,13 +344,17 @@ void test_fifo_rejects_regular_file(void)
     printf("[TESTS] FIFO rejects regular file\n");
 
     FILE* f = fopen("not_a_fifo.txt", "w");
-    if(!f) { printf("Cannot create test file\n"); return; }
+    if(!f) {
+        printf("Cannot create test file\n");
+        return;
+    }
     fputs("test", f);
     fclose(f);
 
     PHandle* h = pesma_fifo_open("not_a_fifo.txt", O_RDONLY, 0644);
     CHECK_EQ(h == NULL, 1);
-    if(h) pesma_handle_free(h);
+    if(h)
+        pesma_handle_free(h);
 
     remove("not_a_fifo.txt");
     printf("[TESTS] FIFO rejects regular file OK\n\n");
@@ -350,7 +366,8 @@ void test_fifo_rejects_nonexistent_parent(void)
 
     PHandle* h = pesma_fifo_open("/nonexistent_dir_xyz/foo", O_RDONLY, 0644);
     CHECK_EQ(h == NULL, 1);
-    if(h) pesma_handle_free(h);
+    if(h)
+        pesma_handle_free(h);
 
     printf("[TESTS] FIFO rejects nonexistent parent OK\n\n");
 }
@@ -360,16 +377,20 @@ void test_fifo_roundtrip(void)
     printf("[TESTS] FIFO roundtrip (fork)\n");
 
     const char* fifo_path = "test.fifo";
-    remove(fifo_path);  /* clear any leftover from a previous run */
+    remove(fifo_path); /* clear any leftover from a previous run */
 
     pid_t pid = fork();
     if(pid == 0) {
         /* Child: writer */
         PHandle* h = pesma_fifo_open(fifo_path, O_WRONLY, 0666);
-        if(!h) exit(1);
+        if(!h)
+            exit(1);
 
         pesma_write_uint32(h, 0xCAFEBABE);
-        if(pesma_send(h, 4) != 4) { pesma_handle_free(h); exit(2); }
+        if(pesma_send(h, 4) != 4) {
+            pesma_handle_free(h);
+            exit(2);
+        }
         pesma_handle_free(h);
         exit(0);
     }
@@ -529,7 +550,8 @@ int tests_server(void)
     free(buffer);
 
     char resp[] =
-        "HTTP/1.0 200 OK\r\n" "Server: pesma-c\r\n" "Content-type: text/html\r\n\r\n" "<html>" "hel" "lo," " world</" "html>\r\n";
+        "HTTP/1.0 200 OK\r\nServer: pesma-c\r\nContent-type: " "text/html\r\n\r\n<html>hello, "
+                                                               "world</html>\r\n";
 
     pesma_write_bytestream(client, resp, sizeof(resp) - 1);
     pesma_send(client, pesma_internal_get_wbuff(client)->used);
@@ -664,4 +686,205 @@ void test_socket_get_error(void)
     CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
 
     printf("[TESTS] socket_get_error OK\n\n");
+}
+
+void test_poll_guards(void)
+{
+    printf("[TESTS] poll guards\n");
+
+    short revents = 0;
+    PHandle* buf = pesma_buffer_create(64);
+    PHandle* arr[1] = {buf};
+    PHandle* null_arr[1] = {NULL};
+
+    CHECK_EQ(pesma_poll_single(NULL, POLLIN, 100), -1);
+    CHECK_EQ(pesma_poll_multi(NULL, 1, POLLIN, &revents, 100), -1);
+    CHECK_EQ(pesma_poll_multi(arr, 1, POLLIN, NULL, 100), -1);
+    CHECK_EQ(pesma_poll_multi(arr, 0, POLLIN, &revents, 100), -1);
+    CHECK_EQ(pesma_poll_multi(arr, 1, POLLIN, &revents, 100), -1); /* buffer not fd-backed */
+    CHECK_EQ(pesma_poll_multi(null_arr, 1, POLLIN, &revents, 100), -1);
+
+    pesma_handle_free(buf);
+    printf("[TESTS] poll guards OK\n\n");
+}
+
+void test_poll_single_socket_idle(void)
+{
+    printf("[TESTS] poll_single on idle socket\n");
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        struct timespec ts = {0, 50000000};
+        nanosleep(&ts, NULL);
+        PHandle* h = pesma_tcp_connect("127.0.0.1", 9093);
+        if(!h)
+            exit(1);
+        struct timespec ts2 = {0, 500000000};
+        nanosleep(&ts2, NULL);
+        pesma_handle_free(h);
+        exit(0);
+    }
+
+    PHandle* serv = pesma_tcp_listen(9093);
+    CHECK_EQ(serv != NULL, 1);
+    if(!serv) {
+        waitpid(pid, NULL, 0);
+        return;
+    }
+
+    PHandle* client = pesma_tcp_accept(serv);
+    CHECK_EQ(client != NULL, 1);
+    if(client) {
+        /* No data from peer → POLLIN times out */
+        CHECK_EQ(pesma_poll_single(client, POLLIN, 100), 0);
+        /* Socket is writable → POLLOUT fires immediately */
+        short r = pesma_poll_single(client, POLLOUT, 100);
+        CHECK_EQ((r & POLLOUT) != 0, 1);
+        pesma_handle_free(client);
+    }
+    pesma_handle_free(serv);
+    waitpid(pid, NULL, 0);
+    printf("[TESTS] poll_single on idle socket OK\n\n");
+}
+
+void test_poll_single_socket_data(void)
+{
+    printf("[TESTS] poll_single on socket with data\n");
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        struct timespec ts = {0, 50000000};
+        nanosleep(&ts, NULL);
+        PHandle* h = pesma_tcp_connect("127.0.0.1", 9094);
+        if(!h)
+            exit(1);
+        pesma_write_bytestream(h, "hi", 2);
+        pesma_send(h, 2);
+        struct timespec ts2 = {0, 500000000};
+        nanosleep(&ts2, NULL);
+        pesma_handle_free(h);
+        exit(0);
+    }
+
+    PHandle* serv = pesma_tcp_listen(9094);
+    CHECK_EQ(serv != NULL, 1);
+    if(!serv) {
+        waitpid(pid, NULL, 0);
+        return;
+    }
+
+    PHandle* client = pesma_tcp_accept(serv);
+    CHECK_EQ(client != NULL, 1);
+    if(client) {
+        short r = pesma_poll_single(client, POLLIN, 500);
+        CHECK_EQ((r & POLLIN) != 0, 1);
+
+        pesma_recv(client, 16);
+        char buf[16] = {0};
+        pesma_read_bytestream(client, buf, 2);
+        CHECK_EQ(buf[0], 'h');
+        CHECK_EQ(buf[1], 'i');
+        pesma_handle_free(client);
+    }
+    pesma_handle_free(serv);
+    waitpid(pid, NULL, 0);
+    printf("[TESTS] poll_single on socket with data OK\n\n");
+}
+
+void test_poll_single_fifo_timeout(void)
+{
+    printf("[TESTS] poll_single on FIFO (timeout then data)\n");
+
+    const char* fifo_path = "test_poll.fifo";
+    remove(fifo_path);
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        PHandle* h = pesma_fifo_open(fifo_path, O_WRONLY, 0666);
+        if(!h)
+            exit(1);
+        struct timespec ts = {0, 300000000};
+        nanosleep(&ts, NULL);
+        pesma_write_uint32(h, 0xCAFEBABE);
+        pesma_send(h, 4);
+        pesma_handle_free(h);
+        exit(0);
+    }
+
+    PHandle* h = pesma_fifo_open(fifo_path, O_RDONLY, 0666);
+    CHECK_EQ(h != NULL, 1);
+    if(h) {
+        CHECK_EQ(pesma_poll_single(h, POLLIN, 50), 0);
+        short r = pesma_poll_single(h, POLLIN, 500);
+        CHECK_EQ((r & POLLIN) != 0, 1);
+
+        pesma_recv(h, 4);
+        uint32_t v = 0;
+        pesma_read_uint32(h, &v);
+        CHECK_EQ(v, 0xCAFEBABE);
+        pesma_handle_free(h);
+    }
+
+    int status = 0;
+    waitpid(pid, &status, 0);
+    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    remove(fifo_path);
+    printf("[TESTS] poll_single on FIFO OK\n\n");
+}
+
+void test_poll_multi_two_fifos(void)
+{
+    printf("[TESTS] poll_multi (2 FIFOs, both ready)\n");
+
+    const char* fifo1 = "test_poll_a.fifo";
+    const char* fifo2 = "test_poll_b.fifo";
+    remove(fifo1);
+    remove(fifo2);
+
+    pid_t pid1 = fork();
+    if(pid1 == 0) {
+        PHandle* h = pesma_fifo_open(fifo1, O_WRONLY, 0666);
+        if(!h)
+            exit(1);
+        pesma_write_uint32(h, 0xAAAAAAAA);
+        pesma_send(h, 4);
+        pesma_handle_free(h);
+        exit(0);
+    }
+    pid_t pid2 = fork();
+    if(pid2 == 0) {
+        PHandle* h = pesma_fifo_open(fifo2, O_WRONLY, 0666);
+        if(!h)
+            exit(1);
+        pesma_write_uint32(h, 0xBBBBBBBB);
+        pesma_send(h, 4);
+        pesma_handle_free(h);
+        exit(0);
+    }
+
+    PHandle* h1 = pesma_fifo_open(fifo1, O_RDONLY, 0666);
+    PHandle* h2 = pesma_fifo_open(fifo2, O_RDONLY, 0666);
+    CHECK_EQ(h1 != NULL, 1);
+    CHECK_EQ(h2 != NULL, 1);
+
+    if(h1 && h2) {
+        struct timespec ts = {0, 100000000};
+        nanosleep(&ts, NULL);
+
+        PHandle* arr[2] = {h1, h2};
+        short revents[2] = {0, 0};
+        int n = pesma_poll_multi(arr, 2, POLLIN, revents, 1000);
+        CHECK_EQ(n, 2);
+        CHECK_EQ((revents[0] & POLLIN) != 0, 1);
+        CHECK_EQ((revents[1] & POLLIN) != 0, 1);
+
+        pesma_handle_free(h1);
+        pesma_handle_free(h2);
+    }
+
+    waitpid(pid1, NULL, 0);
+    waitpid(pid2, NULL, 0);
+    remove(fifo1);
+    remove(fifo2);
+    printf("[TESTS] poll_multi (2 FIFOs, both ready) OK\n\n");
 }

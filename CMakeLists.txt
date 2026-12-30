@@ -5,6 +5,7 @@ add_library(pesma SHARED
     src/p_file.c
     src/p_network.c
     src/p_utils.c
+    src/p_poll.c
 )
 target_include_directories(pesma PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/inc>

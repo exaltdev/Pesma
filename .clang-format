@@ -102,12 +102,6 @@ IndentWrappedFunctionNames: false
 InsertBraces: false
 InsertNewlineAtEOF: true
 
-IntegerLiteralSeparator:
-  Binary: 4
-  Decimal: 3
-  DecimalMinDigits: 6
-  Hex: 2
-
 LambdaBodyIndentation: Signature
 MaxEmptyLinesToKeep: 2
 NamespaceIndentation: None

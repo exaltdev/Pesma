@@ -74,13 +74,6 @@ MaxEmptyLinesToKeep: 2
 InsertNewlineAtEOF: true
 ReflowComments: Never
 
-# Typed literals
-IntegerLiteralSeparator:
-  Binary: 4
-  Decimal: 3
-  DecimalMinDigits: 6
-  Hex: 2
-
 # Other header-specific tweaks
 BreakFunctionDefinitionParameters: false
 BreakConstructorInitializers: AfterColon

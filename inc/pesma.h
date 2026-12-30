@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <sys/types.h>
+#include <poll.h>
 
 /* Handle type enums */
 typedef enum {
@@ -66,6 +67,11 @@ off_t    pesma_file_tell(PHandle* handle);                           // get curr
 /* Memory buffer
 Initializers and read/write into buffers*/
 PHandle* pesma_buffer_create(size_t capacity); // create memory buffer
+
+/* Polling
+Polls on PHandle file descriptors*/
+short pesma_poll_single(PHandle* handle, short event, int timeout);
+int pesma_poll_multi(PHandle** handles, size_t count, short event, short* revents_out, int timeout);
 
 /* Utilities
 Query type/state, network wait, buffer operations */
