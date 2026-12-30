@@ -105,14 +105,14 @@ int pesma_buffer_clear(PHandle* handle, char type)
     return 0;
 }
 
-size_t pesma_readable_bytes(PHandle* handle)
+ssize_t pesma_readable_bytes(PHandle* handle)
 {
     if(!handle)
         return -1;
     return pesma_internal_get_rbuff(handle)->used;
 }
 
-size_t pesma_writeable_bytes(PHandle* handle)
+ssize_t pesma_writeable_bytes(PHandle* handle)
 {
     if(!handle)
         return -1;
