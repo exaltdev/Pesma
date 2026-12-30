@@ -57,6 +57,9 @@ void test_udp_zero_byte_datagram(void);
 void test_udp_out_host_port_populated(void);
 void test_udp_readable_bytes_consecutive(void);
 void test_udp_guards(void);
+void test_null_guards(void);
+void test_byte_counts(void);
+void test_wrong_type_guards(void);
 
 static void sleep_ms(int ms)
 {
@@ -114,6 +117,9 @@ static const TestCase tests[] = {
     {"udp out host/port", test_udp_out_host_port_populated},
     {"udp readable consecutive", test_udp_readable_bytes_consecutive},
     {"udp guards", test_udp_guards},
+    {"null guards", test_null_guards},
+    {"byte counts", test_byte_counts},
+    {"wrong type guards", test_wrong_type_guards},
 };
 
 int main(void)
@@ -1077,4 +1083,103 @@ void test_udp_guards(void)
     }
 
     printf("[TESTS] UDP guards OK\n\n");
+}
+
+void test_null_guards(void)
+{
+    printf("[TESTS] NULL handle guards\n");
+
+    char buf[64];
+
+    /* socket creation */
+    CHECK_EQ(pesma_tcp_accept(NULL) == NULL, 1);
+
+    /* raw I/O */
+    CHECK_EQ(pesma_send(NULL, 0), -1);
+    CHECK_EQ(pesma_recv(NULL, 0), -1);
+
+    /* buffer clear */
+    CHECK_EQ(pesma_buffer_clear(NULL, 'r'), -1);
+    CHECK_EQ(pesma_buffer_clear(NULL, 'w'), -1);
+
+    /* socket options */
+    CHECK_EQ(pesma_socket_shutdown(NULL, SHUT_RD), -1);
+    CHECK_EQ(pesma_socket_set_reuseaddr(NULL, true), -1);
+    CHECK_EQ(pesma_socket_set_nonblock(NULL, true), -1);
+    CHECK_EQ(pesma_socket_set_keepalive(NULL, true), -1);
+    CHECK_EQ(pesma_socket_set_nodelay(NULL, true), -1);
+    CHECK_EQ(pesma_socket_get_error(NULL), -1);
+    CHECK_EQ(pesma_socket_get_peer(NULL, buf, sizeof(buf), NULL), -1);
+    CHECK_EQ(pesma_socket_get_local(NULL, buf, sizeof(buf), NULL), -1);
+
+    /* file ops */
+    CHECK_EQ(pesma_file_size(NULL), -1);
+    CHECK_EQ(pesma_file_seek(NULL, 0, SEEK_SET), -1);
+    CHECK_EQ(pesma_file_tell(NULL), -1);
+
+    /* byte counts — ssize_t -1 sentinel */
+    CHECK_EQ(pesma_readable_bytes(NULL), -1);
+    CHECK_EQ(pesma_writeable_bytes(NULL), -1);
+
+    printf("[TESTS] NULL handle guards OK\n\n");
+}
+
+void test_byte_counts(void)
+{
+    printf("[TESTS] readable/writeable bytes\n");
+
+    PHandle* h = pesma_buffer_create(1024);
+    CHECK_EQ(h != NULL, 1);
+
+    /* Fresh buffer: nothing readable, capacity is writable */
+    CHECK_EQ(pesma_readable_bytes(h), (ssize_t) 0);
+    CHECK_EQ(pesma_writeable_bytes(h), (ssize_t) 1024);
+
+    /* After writing 4 bytes */
+    pesma_write_uint32(h, 0xDEADBEEF);
+    CHECK_EQ(pesma_readable_bytes(h), (ssize_t) 4);
+    CHECK_EQ(pesma_writeable_bytes(h), (ssize_t) 1020);
+
+    /* After reading it back */
+    uint32_t v = 0;
+    pesma_read_uint32(h, &v);
+    CHECK_EQ(v, 0xDEADBEEF);
+    CHECK_EQ(pesma_readable_bytes(h), (ssize_t) 0);
+    CHECK_EQ(pesma_writeable_bytes(h), (ssize_t) 1024);
+
+    /* Buffer clear resets both */
+    pesma_write_uint32(h, 0xCAFEBABE);
+    pesma_buffer_clear(h, 'r');
+    CHECK_EQ(pesma_readable_bytes(h), (ssize_t) 0);
+    CHECK_EQ(pesma_writeable_bytes(h), (ssize_t) 1024);
+
+    pesma_handle_free(h);
+    printf("[TESTS] readable/writeable bytes OK\n\n");
+}
+
+void test_wrong_type_guards(void)
+{
+    printf("[TESTS] wrong handle type guards\n");
+
+    PHandle* buf = pesma_buffer_create(64);
+    char host[64];
+
+    /* Buffer handle to socket options → -1 (type != P_TYPE_SOCKET) */
+    CHECK_EQ(pesma_socket_shutdown(buf, SHUT_RD), -1);
+    CHECK_EQ(pesma_socket_set_reuseaddr(buf, true), -1);
+    CHECK_EQ(pesma_socket_set_nonblock(buf, true), -1);
+    CHECK_EQ(pesma_socket_set_keepalive(buf, true), -1);
+    CHECK_EQ(pesma_socket_set_nodelay(buf, true), -1);
+    CHECK_EQ(pesma_socket_get_error(buf), -1);
+    CHECK_EQ(pesma_socket_get_peer(buf, host, sizeof(host), NULL), -1);
+    CHECK_EQ(pesma_socket_get_local(buf, host, sizeof(host), NULL), -1);
+
+    /* pesma_tcp_accept on non-server handle → NULL */
+    CHECK_EQ(pesma_tcp_accept(buf) == NULL, 1);
+
+    /* udp_send_to / recv_from on non-UDP → -1 (already covered in test_udp_guards,
+       but this hits the same guard path from the type side) */
+
+    pesma_handle_free(buf);
+    printf("[TESTS] wrong handle type guards OK\n\n");
 }
