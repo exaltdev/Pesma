@@ -9,105 +9,10 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
-int counter = 0;
 int g_failures = 0;
-
-int tests_server();
-int tests_read_write(PHandle* handle);
-int tests_file();
-void test_tcp_connect_fail(void);
-void test_tcp_pingpong(void);
-void test_socket_get_error(void);
-
-void printString(char* string);
-void printChar(unsigned char c);
-
-/* Poll tests */
-void test_poll_guards(void);
-void test_poll_single_socket_idle(void);
-void test_poll_single_socket_data(void);
-void test_poll_single_fifo_timeout(void);
-void test_poll_multi_two_fifos(void);
-
-/* UDP tests */
-void test_udp_connected_roundtrip(void);
-void test_udp_bound_explicit_send_to(void);
-void test_udp_send_to_bound_null_host(void);
-void test_udp_zero_byte_datagram(void);
-void test_udp_out_host_port_populated(void);
-void test_udp_readable_bytes_consecutive(void);
-void test_udp_guards(void);
-
-int main(int argc, char** argv)
-{
-    // Minimal test skeleton for pesma library
-    // TODO: Improve testing kit, this is a jumbled mess
-
-    printf("Pesma test skeleton running...\n");
-    PHandle* handle = pesma_buffer_create(1024);
-    int i = tests_read_write(handle);
-    printf("%d\n", i);
-    pesma_handle_free(handle);
-    handle = NULL;
-
-    printf("\n");
-    i = tests_file();
-
-    test_tcp_connect_fail();
-
-    if(argc > 1 && strcmp(argv[1], "net") == 0)
-        tests_server();
-
-    test_tcp_pingpong();
-
-    test_socket_get_error();
-
-    test_poll_guards();
-    test_poll_single_socket_idle();
-    test_poll_single_socket_data();
-    test_poll_single_fifo_timeout();
-    test_poll_multi_two_fifos();
-
-    test_udp_connected_roundtrip();
-    test_udp_bound_explicit_send_to();
-    test_udp_send_to_bound_null_host();
-    test_udp_zero_byte_datagram();
-    test_udp_out_host_port_populated();
-    test_udp_readable_bytes_consecutive();
-    test_udp_guards();
-
-    return g_failures ? 1 : 0;
-}
-
-void printString(char* string)
-{
-    int i = 0;
-    while(string[i] != '\0') {
-        printChar(string[i]);
-        i++;
-    }
-}
-
-void printChar(unsigned char theChar)
-{
-
-    switch(theChar) {
-
-    case '\n': printf("\\n\n"); break;
-    case '\r': printf("\\r"); break;
-    case '\t': printf("\\t"); break;
-    default:
-        if((theChar < 0x20) || (theChar > 0x7f)) {
-            printf("\\%03o", (unsigned char) theChar);
-        }
-        else {
-            printf("%c", theChar);
-        }
-        break;
-    }
-}
 
 #define CHECK_EQ(actual, expected)                          \
     do {                                                    \
@@ -124,8 +29,105 @@ void printChar(unsigned char theChar)
     }                                                       \
     while(0)
 
-void test_endianness(PHandle* handle)
+void test_char(void);
+void test_uint16(void);
+void test_string(void);
+void test_mixed(void);
+void test_endianness(void);
+void test_interleaved_read_write(void);
+void test_write(void);
+void test_read(void);
+void test_rdwr_file(void);
+void test_fifo_rejects_regular_file(void);
+void test_fifo_rejects_directory(void);
+void test_fifo_rejects_nonexistent_parent(void);
+void test_fifo_roundtrip(void);
+void test_tcp_connect_fail(void);
+void test_tcp_pingpong(void);
+void test_socket_get_error(void);
+void test_poll_guards(void);
+void test_poll_single_socket_idle(void);
+void test_poll_single_socket_data(void);
+void test_poll_single_fifo_timeout(void);
+void test_poll_multi_two_fifos(void);
+void test_udp_connected_roundtrip(void);
+void test_udp_bound_explicit_send_to(void);
+void test_udp_send_to_bound_null_host(void);
+void test_udp_zero_byte_datagram(void);
+void test_udp_out_host_port_populated(void);
+void test_udp_readable_bytes_consecutive(void);
+void test_udp_guards(void);
+
+static void sleep_ms(int ms)
 {
+    struct timespec ts = {0, ms * 1000000L};
+    nanosleep(&ts, NULL);
+}
+
+static bool child_succeeded(pid_t pid)
+{
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static void ensure_file(const char* path, const char* content)
+{
+    FILE* f = fopen(path, "w");
+    if(f) {
+        fputs(content, f);
+        fclose(f);
+    }
+}
+
+typedef struct {
+    const char* name;
+    void (*fn)(void);
+} TestCase;
+
+static const TestCase tests[] = {
+    {"char", test_char},
+    {"uint16", test_uint16},
+    {"string", test_string},
+    {"mixed", test_mixed},
+    {"endianness", test_endianness},
+    {"interleaved read/write", test_interleaved_read_write},
+    {"write file", test_write},
+    {"read file", test_read},
+    {"rdwr file", test_rdwr_file},
+    {"fifo rejects regfile", test_fifo_rejects_regular_file},
+    {"fifo rejects dir", test_fifo_rejects_directory},
+    {"fifo rejects no parent", test_fifo_rejects_nonexistent_parent},
+    {"fifo roundtrip", test_fifo_roundtrip},
+    {"tcp connect fail", test_tcp_connect_fail},
+    {"tcp pingpong", test_tcp_pingpong},
+    {"socket get error", test_socket_get_error},
+    {"poll guards", test_poll_guards},
+    {"poll single idle", test_poll_single_socket_idle},
+    {"poll single data", test_poll_single_socket_data},
+    {"poll single fifo", test_poll_single_fifo_timeout},
+    {"poll multi fifo", test_poll_multi_two_fifos},
+    {"udp connected", test_udp_connected_roundtrip},
+    {"udp bound explicit", test_udp_bound_explicit_send_to},
+    {"udp bound null host", test_udp_send_to_bound_null_host},
+    {"udp zero byte", test_udp_zero_byte_datagram},
+    {"udp out host/port", test_udp_out_host_port_populated},
+    {"udp readable consecutive", test_udp_readable_bytes_consecutive},
+    {"udp guards", test_udp_guards},
+};
+
+int main(void)
+{
+    printf("Pesma test skeleton running...\n");
+
+    for(size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) { tests[i].fn(); }
+
+    return g_failures ? 1 : 0;
+}
+
+void test_endianness(void)
+{
+    PHandle* handle = pesma_buffer_create(1024);
     pesma_write_uint32(handle, 0x01020304);
 
     printf("[TESTS] Endianess test\n\n");
@@ -143,17 +145,12 @@ void test_endianness(PHandle* handle)
 
     printf("[TESTS] Endianess test concluded\n\n");
 
-    pesma_buffer_clear(handle, 'w');
-    pesma_buffer_clear(handle, 'r');
+    pesma_handle_free(handle);
 }
 
-void test_rdwr_file()
+void test_rdwr_file(void)
 {
     printf("[TESTS] Read/Write mixed test \n\n");
-    if(access("rwtest.txt", F_OK) == -1) {
-        printf("File not exists, skipping...\n");
-        return;
-    }
     PHandle* handle = pesma_file_open("rwtest.txt", O_RDWR | O_CREAT, 0644);
 
     char* str = "Good Luck!";
@@ -224,14 +221,12 @@ void test_rdwr_file()
     return;
 }
 
-void test_read()
+void test_read(void)
 {
 
+    ensure_file("readme.txt", "0123456789abcdef");
+
     printf("[TESTS] File test. Read chars from readme.txt, output: characters:");
-    if(access("readme.txt", F_OK) == -1) {
-        printf("File not exists, skipping...\n");
-        return;
-    }
     PHandle* handle = pesma_file_open("readme.txt", O_RDONLY, 0);
     pesma_recv(handle, 10);
 
@@ -247,7 +242,7 @@ void test_read()
     return;
 }
 
-void test_write()
+void test_write(void)
 {
     printf("[TESTS] File test. Write data to writeme.txt, output: characters:");
 
@@ -265,8 +260,10 @@ void test_write()
     return;
 }
 
-void test_mixed(PHandle* handle)
+void test_mixed(void)
 {
+    PHandle* handle = pesma_buffer_create(1024);
+
     char* str = "Good Luck!";
     char p = '*';
     int8_t i8 = -30;
@@ -320,14 +317,14 @@ void test_mixed(PHandle* handle)
     buf[strlen(str2)] = '\0';
     printf("%s", buf);
 
-    pesma_buffer_clear(handle, 'w');
-    pesma_buffer_clear(handle, 'r');
+    pesma_handle_free(handle);
 
     return;
 }
 
-void test_interleaved_read_write(PHandle* handle)
+void test_interleaved_read_write(void)
 {
+    PHandle* handle = pesma_buffer_create(1024);
     pesma_write_uint32(handle, 0x01020304);
     pesma_write_uint32(handle, 0x05060708);
 
@@ -342,6 +339,8 @@ void test_interleaved_read_write(PHandle* handle)
     pesma_read_uint32(handle, &v3);
     CHECK_EQ(v2, 0x05060708);
     CHECK_EQ(v3, 0x090A0B0C);
+    pesma_handle_free(handle);
+    return;
 }
 
 void test_fifo_rejects_directory(void)
@@ -423,17 +422,15 @@ void test_fifo_roundtrip(void)
         pesma_handle_free(h);
     }
 
-    int status = 0;
-    waitpid(pid, &status, 0);
-    int child_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    CHECK_EQ(child_ok, 1);
+    CHECK_EQ(child_succeeded(pid), 1);
 
     remove(fifo_path);
     printf("[TESTS] FIFO roundtrip OK\n\n");
 }
 
-void test_string(PHandle* handle)
+void test_string(void)
 {
+    PHandle* handle = pesma_buffer_create(1024);
     char* s1 = "Hello World!\n";
     char* s2 = "Test Test 123 123\n";
     char* s3 = "This is a C library\n";
@@ -461,14 +458,14 @@ void test_string(PHandle* handle)
     printf("%s\n", buf);
     memset(buf, 0, 1028);
 
-    pesma_buffer_clear(handle, 'w');
-    pesma_buffer_clear(handle, 'r');
+    pesma_handle_free(handle);
 
     return;
 }
 
-void test_uint16(PHandle* handle)
+void test_uint16(void)
 {
+    PHandle* handle = pesma_buffer_create(2014);
     printf("[TESTS] Uint16 testing, uint16 input order: 203,17,58\n");
 
     pesma_write_uint16(handle, 203);
@@ -488,14 +485,14 @@ void test_uint16(PHandle* handle)
     pesma_read_uint16(handle, &a);
     printf("%d\n", a);
 
-    pesma_buffer_clear(handle, 'w');
-    pesma_buffer_clear(handle, 'r');
+    pesma_handle_free(handle);
 
     return;
 }
 
-void test_char(PHandle* handle)
+void test_char(void)
 {
+    PHandle* handle = pesma_buffer_create(1024);
     printf("[TESTS] Char testing, chars input order: c,b,a\n");
 
     pesma_write_char(handle, 'c');
@@ -514,74 +511,9 @@ void test_char(PHandle* handle)
     pesma_read_char(handle, &a);
     printf("%c\n", a);
 
-    pesma_buffer_clear(handle, 'w');
-    pesma_buffer_clear(handle, 'r');
+    pesma_handle_free(handle);
 
     return;
-}
-
-int tests_read_write(PHandle* handle)
-{
-    test_char(handle);
-    test_uint16(handle);
-    test_string(handle);
-    test_mixed(handle);
-    test_endianness(handle);
-    test_interleaved_read_write(handle);
-    return 0;
-}
-
-int tests_file()
-{
-    test_write();
-    test_read();
-    test_rdwr_file();
-    test_fifo_rejects_regular_file();
-    test_fifo_rejects_directory();
-    test_fifo_rejects_nonexistent_parent();
-    test_fifo_roundtrip();
-    return 0;
-}
-
-int tests_server(void)
-{
-    PHandle* serv = pesma_tcp_listen(8080);
-    if(!serv)
-        return 1;
-
-    printf("[TESTS] Server listening on :8080 — open http://localhost:8080\n");
-
-    PHandle* client = pesma_tcp_accept(serv);
-    if(!client) {
-        pesma_handle_free(serv);
-        return 1;
-    }
-
-    pesma_recv(client, pesma_internal_get_rbuff(client)->size);
-
-    char* buffer = malloc(pesma_internal_get_rbuff(client)->used + 1);
-    memset(buffer, 0, pesma_internal_get_rbuff(client)->used + 1);
-    memcpy(buffer, pesma_internal_get_rbuff(client)->data, pesma_internal_get_rbuff(client)->used);
-    printString(buffer);
-    printf("\n");
-    free(buffer);
-
-    char resp[] =
-        "HTTP/1.0 200 OK\r\nServer: pesma-c\r\nContent-type: " "text/html\r\n\r\n<html>hello, " "wo"
-                                                                                                "rl"
-                                                                                                "d<"
-                                                                                                "/h"
-                                                                                                "tm"
-                                                                                                "l>"
-                                                                                                "\r"
-                                                                                                "\n";
-
-    pesma_write_bytestream(client, resp, sizeof(resp) - 1);
-    pesma_send(client, pesma_internal_get_wbuff(client)->used);
-
-    pesma_handle_free(client);
-    pesma_handle_free(serv);
-    return 0;
 }
 
 void test_tcp_connect_fail(void)
@@ -593,9 +525,6 @@ void test_tcp_connect_fail(void)
         pesma_handle_free(h); /* defensive: fail if connect unexpectedly succeeded */
     printf("[TESTS] TCP connect fail path OK\n\n");
 }
-
-#include <sys/wait.h>
-#include <time.h>
 
 void test_tcp_pingpong(void)
 {
@@ -633,8 +562,7 @@ void test_tcp_pingpong(void)
     }
 
     /* parent = client */
-    struct timespec ts = {.tv_sec = 0, .tv_nsec = 50000000};
-    nanosleep(&ts, NULL); /* let the listener bind */
+    sleep_ms(50);
     PHandle* h = pesma_tcp_connect("127.0.0.1", 9090);
     CHECK_EQ(h != NULL, 1);
     if(!h) {
@@ -652,9 +580,7 @@ void test_tcp_pingpong(void)
 
     pesma_handle_free(h);
 
-    int status = 0;
-    waitpid(pid, &status, 0);
-    int child_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    bool child_ok = child_succeeded(pid);
     CHECK_EQ(child_ok, 1);
     if(child_ok)
         printf("[TESTS] TCP ping-pong OK\n\n");
@@ -665,13 +591,11 @@ void test_socket_get_error(void)
     printf("[TESTS] socket_get_error\n");
 
     /* Non-socket handle → -1 */
-    //TODO: Write comments to indicate testing for failure
     PHandle* buf = pesma_buffer_create(64);
     CHECK_EQ(pesma_socket_get_error(buf), -1);
     pesma_handle_free(buf);
 
     /* NULL → -1 */
-    //TODO: Write comments to indicate testing for failure
     CHECK_EQ(pesma_socket_get_error(NULL), -1);
 
     /* Healthy connected socket → 0. Fork: child = server, parent = client. */
@@ -691,8 +615,7 @@ void test_socket_get_error(void)
         exit(child_err == 0 ? 0 : 1);
     }
 
-    struct timespec ts = {.tv_sec = 0, .tv_nsec = 50000000};
-    nanosleep(&ts, NULL);
+    sleep_ms(50);
 
     PHandle* h = pesma_tcp_connect("127.0.0.1", 9091);
     CHECK_EQ(h != NULL, 1);
@@ -704,9 +627,7 @@ void test_socket_get_error(void)
     CHECK_EQ(pesma_socket_get_error(h), 0);
 
     pesma_handle_free(h);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    CHECK_EQ(child_succeeded(pid), 1);
 
     printf("[TESTS] socket_get_error OK\n\n");
 }
@@ -737,13 +658,11 @@ void test_poll_single_socket_idle(void)
 
     pid_t pid = fork();
     if(pid == 0) {
-        struct timespec ts = {0, 50000000};
-        nanosleep(&ts, NULL);
+        sleep_ms(50);
         PHandle* h = pesma_tcp_connect("127.0.0.1", 9093);
         if(!h)
             exit(1);
-        struct timespec ts2 = {0, 500000000};
-        nanosleep(&ts2, NULL);
+        sleep_ms(500);
         pesma_handle_free(h);
         exit(0);
     }
@@ -766,7 +685,9 @@ void test_poll_single_socket_idle(void)
         pesma_handle_free(client);
     }
     pesma_handle_free(serv);
-    waitpid(pid, NULL, 0);
+
+    CHECK_EQ(child_succeeded(pid), 1);
+
     printf("[TESTS] poll_single on idle socket OK\n\n");
 }
 
@@ -776,15 +697,13 @@ void test_poll_single_socket_data(void)
 
     pid_t pid = fork();
     if(pid == 0) {
-        struct timespec ts = {0, 50000000};
-        nanosleep(&ts, NULL);
+        sleep_ms(50);
         PHandle* h = pesma_tcp_connect("127.0.0.1", 9094);
         if(!h)
             exit(1);
         pesma_write_bytestream(h, "hi", 2);
         pesma_send(h, 2);
-        struct timespec ts2 = {0, 500000000};
-        nanosleep(&ts2, NULL);
+        sleep_ms(500);
         pesma_handle_free(h);
         exit(0);
     }
@@ -810,7 +729,9 @@ void test_poll_single_socket_data(void)
         pesma_handle_free(client);
     }
     pesma_handle_free(serv);
-    waitpid(pid, NULL, 0);
+
+    CHECK_EQ(child_succeeded(pid), 1);
+
     printf("[TESTS] poll_single on socket with data OK\n\n");
 }
 
@@ -826,8 +747,7 @@ void test_poll_single_fifo_timeout(void)
         PHandle* h = pesma_fifo_open(fifo_path, O_WRONLY, 0666);
         if(!h)
             exit(1);
-        struct timespec ts = {0, 300000000};
-        nanosleep(&ts, NULL);
+        sleep_ms(50);
         pesma_write_uint32(h, 0xCAFEBABE);
         pesma_send(h, 4);
         pesma_handle_free(h);
@@ -848,9 +768,7 @@ void test_poll_single_fifo_timeout(void)
         pesma_handle_free(h);
     }
 
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    CHECK_EQ(child_succeeded(pid), 1);
     remove(fifo_path);
     printf("[TESTS] poll_single on FIFO OK\n\n");
 }
@@ -891,8 +809,7 @@ void test_poll_multi_two_fifos(void)
     CHECK_EQ(h2 != NULL, 1);
 
     if(h1 && h2) {
-        struct timespec ts = {0, 100000000};
-        nanosleep(&ts, NULL);
+        sleep_ms(50);
 
         PHandle* arr[2] = {h1, h2};
         short revents[2] = {0, 0};
@@ -905,8 +822,8 @@ void test_poll_multi_two_fifos(void)
         pesma_handle_free(h2);
     }
 
-    waitpid(pid1, NULL, 0);
-    waitpid(pid2, NULL, 0);
+    CHECK_EQ(child_succeeded(pid1), 1);
+    CHECK_EQ(child_succeeded(pid2), 1);
     remove(fifo1);
     remove(fifo2);
     printf("[TESTS] poll_multi (2 FIFOs, both ready) OK\n\n");
@@ -937,8 +854,7 @@ void test_udp_connected_roundtrip(void)
         exit(0);
     }
 
-    struct timespec ts = {0, 100000000};
-    nanosleep(&ts, NULL);
+    sleep_ms(100);
 
     ssize_t n = pesma_udp_recv_from(server, NULL, NULL, 0);
     CHECK_EQ(n, 4);
@@ -948,9 +864,9 @@ void test_udp_connected_roundtrip(void)
     CHECK_EQ(v, 0xCAFEBABE);
 
     pesma_handle_free(server);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+
+    CHECK_EQ(child_succeeded(pid), 1);
+
     printf("[TESTS] UDP connected roundtrip OK\n\n");
 }
 
@@ -1021,16 +937,15 @@ void test_udp_zero_byte_datagram(void)
         exit(0);
     }
 
-    struct timespec ts = {0, 100000000};
-    nanosleep(&ts, NULL);
+    sleep_ms(100);
 
     ssize_t n = pesma_udp_recv_from(server, NULL, NULL, 0);
     CHECK_EQ(n, 0); /* 0 is valid — empty datagram, not EOF */
 
     pesma_handle_free(server);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+
+    CHECK_EQ(child_succeeded(pid), 1);
+
     printf("[TESTS] UDP zero-byte datagram OK\n\n");
 }
 
@@ -1060,8 +975,7 @@ void test_udp_out_host_port_populated(void)
         exit(0);
     }
 
-    struct timespec ts = {0, 100000000};
-    nanosleep(&ts, NULL);
+    sleep_ms(100);
 
     char out_host[64] = {0};
     uint16_t out_port = 0;
@@ -1075,9 +989,9 @@ void test_udp_out_host_port_populated(void)
     CHECK_EQ(out_port, claimed_port); /* sender's local port == kernel-reported src port */
 
     pesma_handle_free(server);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+
+    CHECK_EQ(child_succeeded(pid), 1);
+
     printf("[TESTS] UDP out_host / out_port populated OK\n\n");
 }
 
@@ -1102,8 +1016,7 @@ void test_udp_readable_bytes_consecutive(void)
             exit(2);
         }
 
-        struct timespec ts = {0, 200000000};
-        nanosleep(&ts, NULL);
+        sleep_ms(200);
 
         pesma_write_uint16(client, 0xBBBB);
         if(pesma_send(client, 2) != 2) {
@@ -1134,9 +1047,9 @@ void test_udp_readable_bytes_consecutive(void)
     CHECK_EQ(v2, 0xBBBB);
 
     pesma_handle_free(server);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+
+    CHECK_EQ(child_succeeded(pid), 1);
+
     printf("[TESTS] UDP readable_bytes + consecutive datagrams OK\n\n");
 }
 
