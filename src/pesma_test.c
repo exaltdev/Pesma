@@ -31,6 +31,15 @@ void test_poll_single_socket_data(void);
 void test_poll_single_fifo_timeout(void);
 void test_poll_multi_two_fifos(void);
 
+/* UDP tests */
+void test_udp_connected_roundtrip(void);
+void test_udp_bound_explicit_send_to(void);
+void test_udp_send_to_bound_null_host(void);
+void test_udp_zero_byte_datagram(void);
+void test_udp_out_host_port_populated(void);
+void test_udp_readable_bytes_consecutive(void);
+void test_udp_guards(void);
+
 int main(int argc, char** argv)
 {
     // Minimal test skeleton for pesma library
@@ -60,6 +69,14 @@ int main(int argc, char** argv)
     test_poll_single_socket_data();
     test_poll_single_fifo_timeout();
     test_poll_multi_two_fifos();
+
+    test_udp_connected_roundtrip();
+    test_udp_bound_explicit_send_to();
+    test_udp_send_to_bound_null_host();
+    test_udp_zero_byte_datagram();
+    test_udp_out_host_port_populated();
+    test_udp_readable_bytes_consecutive();
+    test_udp_guards();
 
     return g_failures ? 1 : 0;
 }
@@ -550,8 +567,14 @@ int tests_server(void)
     free(buffer);
 
     char resp[] =
-        "HTTP/1.0 200 OK\r\nServer: pesma-c\r\nContent-type: " "text/html\r\n\r\n<html>hello, "
-                                                               "world</html>\r\n";
+        "HTTP/1.0 200 OK\r\nServer: pesma-c\r\nContent-type: " "text/html\r\n\r\n<html>hello, " "wo"
+                                                                                                "rl"
+                                                                                                "d<"
+                                                                                                "/h"
+                                                                                                "tm"
+                                                                                                "l>"
+                                                                                                "\r"
+                                                                                                "\n";
 
     pesma_write_bytestream(client, resp, sizeof(resp) - 1);
     pesma_send(client, pesma_internal_get_wbuff(client)->used);
@@ -887,4 +910,258 @@ void test_poll_multi_two_fifos(void)
     remove(fifo1);
     remove(fifo2);
     printf("[TESTS] poll_multi (2 FIFOs, both ready) OK\n\n");
+}
+
+void test_udp_connected_roundtrip(void)
+{
+    printf("[TESTS] UDP connected roundtrip\n");
+
+    PHandle* server = pesma_udp_bind(9100);
+    CHECK_EQ(server != NULL, 1);
+    if(!server)
+        return;
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        PHandle* client = pesma_udp_connect("127.0.0.1", 9100);
+        if(!client)
+            exit(1);
+
+        pesma_write_uint32(client, 0xCAFEBABE);
+        ssize_t sent = pesma_send(client, 4); /* delegates to udp_send_to(NULL, NULL) */
+        if(sent != 4) {
+            pesma_handle_free(client);
+            exit(2);
+        }
+        pesma_handle_free(client);
+        exit(0);
+    }
+
+    struct timespec ts = {0, 100000000};
+    nanosleep(&ts, NULL);
+
+    ssize_t n = pesma_udp_recv_from(server, NULL, NULL, 0);
+    CHECK_EQ(n, 4);
+
+    uint32_t v = 0;
+    pesma_read_uint32(server, &v);
+    CHECK_EQ(v, 0xCAFEBABE);
+
+    pesma_handle_free(server);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    printf("[TESTS] UDP connected roundtrip OK\n\n");
+}
+
+void test_udp_bound_explicit_send_to(void)
+{
+    printf("[TESTS] UDP bound-to-bound explicit send_to\n");
+
+    PHandle* a = pesma_udp_bind(9101);
+    PHandle* b = pesma_udp_bind(9102);
+    CHECK_EQ(a != NULL, 1);
+    CHECK_EQ(b != NULL, 1);
+
+    if(a && b) {
+        pesma_write_uint32(a, 0x11223344);
+        ssize_t sent = pesma_udp_send_to(a, "127.0.0.1", 9102);
+        CHECK_EQ(sent, 4);
+
+        ssize_t n = pesma_udp_recv_from(b, NULL, NULL, 0);
+        CHECK_EQ(n, 4);
+
+        uint32_t v = 0;
+        pesma_read_uint32(b, &v);
+        CHECK_EQ(v, 0x11223344);
+    }
+
+    pesma_handle_free(a);
+    pesma_handle_free(b);
+    printf("[TESTS] UDP bound-to-bound explicit send_to OK\n\n");
+}
+
+void test_udp_send_to_bound_null_host(void)
+{
+    printf("[TESTS] UDP send_to bound handle with NULL host\n");
+
+    PHandle* bound = pesma_udp_bind(9104);
+    CHECK_EQ(bound != NULL, 1);
+    if(bound) {
+        pesma_write_uint32(bound, 0xDEADBEEF);
+        CHECK_EQ(pesma_udp_send_to(bound, NULL, 0), -1);
+        pesma_handle_free(bound);
+    }
+
+    printf("[TESTS] UDP send_to bound handle with NULL host OK\n\n");
+}
+
+void test_udp_zero_byte_datagram(void)
+{
+    printf("[TESTS] UDP zero-byte datagram\n");
+
+    PHandle* server = pesma_udp_bind(9105);
+    CHECK_EQ(server != NULL, 1);
+    if(!server)
+        return;
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        PHandle* client = pesma_udp_connect("127.0.0.1", 9105);
+        if(!client)
+            exit(1);
+
+        /* empty write buffer → 0-byte datagram */
+        ssize_t sent = pesma_send(client, 0);
+        if(sent != 0) {
+            pesma_handle_free(client);
+            exit(2);
+        }
+        pesma_handle_free(client);
+        exit(0);
+    }
+
+    struct timespec ts = {0, 100000000};
+    nanosleep(&ts, NULL);
+
+    ssize_t n = pesma_udp_recv_from(server, NULL, NULL, 0);
+    CHECK_EQ(n, 0); /* 0 is valid — empty datagram, not EOF */
+
+    pesma_handle_free(server);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    printf("[TESTS] UDP zero-byte datagram OK\n\n");
+}
+
+void test_udp_out_host_port_populated(void)
+{
+    printf("[TESTS] UDP out_host / out_port populated\n");
+
+    PHandle* server = pesma_udp_bind(9107);
+    CHECK_EQ(server != NULL, 1);
+    if(!server)
+        return;
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        PHandle* client = pesma_udp_connect("127.0.0.1", 9107);
+        if(!client)
+            exit(1);
+
+        /* send our own local port so parent can compare */
+        char local_host[64] = {0};
+        uint16_t local_port = 0;
+        pesma_socket_get_local(client, local_host, sizeof(local_host), &local_port);
+
+        pesma_write_uint16(client, local_port);
+        pesma_send(client, 2);
+        pesma_handle_free(client);
+        exit(0);
+    }
+
+    struct timespec ts = {0, 100000000};
+    nanosleep(&ts, NULL);
+
+    char out_host[64] = {0};
+    uint16_t out_port = 0;
+    ssize_t n = pesma_udp_recv_from(server, out_host, &out_port, sizeof(out_host));
+    CHECK_EQ(n, 2);
+
+    uint16_t claimed_port = 0;
+    pesma_read_uint16(server, &claimed_port);
+
+    CHECK_EQ(strcmp(out_host, "127.0.0.1"), 0);
+    CHECK_EQ(out_port, claimed_port); /* sender's local port == kernel-reported src port */
+
+    pesma_handle_free(server);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    printf("[TESTS] UDP out_host / out_port populated OK\n\n");
+}
+
+void test_udp_readable_bytes_consecutive(void)
+{
+    printf("[TESTS] UDP readable_bytes + consecutive datagrams\n");
+
+    PHandle* server = pesma_udp_bind(9106);
+    CHECK_EQ(server != NULL, 1);
+    if(!server)
+        return;
+
+    pid_t pid = fork();
+    if(pid == 0) {
+        PHandle* client = pesma_udp_connect("127.0.0.1", 9106);
+        if(!client)
+            exit(1);
+
+        pesma_write_uint32(client, 0xAAAAAAAA);
+        if(pesma_send(client, 4) != 4) {
+            pesma_handle_free(client);
+            exit(2);
+        }
+
+        struct timespec ts = {0, 200000000};
+        nanosleep(&ts, NULL);
+
+        pesma_write_uint16(client, 0xBBBB);
+        if(pesma_send(client, 2) != 2) {
+            pesma_handle_free(client);
+            exit(3);
+        }
+
+        pesma_handle_free(client);
+        exit(0);
+    }
+
+    /* First recv_from blocks until A arrives */
+    ssize_t n1 = pesma_udp_recv_from(server, NULL, NULL, 0);
+    CHECK_EQ(n1, 4);
+    CHECK_EQ(pesma_readable_bytes(server), (size_t) 4);
+
+    uint32_t v1 = 0;
+    pesma_read_uint32(server, &v1);
+    CHECK_EQ(v1, 0xAAAAAAAA);
+
+    /* Second recv_from blocks until B arrives; readable == 2 (cleared, not 6) */
+    ssize_t n2 = pesma_udp_recv_from(server, NULL, NULL, 0);
+    CHECK_EQ(n2, 2);
+    CHECK_EQ(pesma_readable_bytes(server), (size_t) 2);
+
+    uint16_t v2 = 0;
+    pesma_read_uint16(server, &v2);
+    CHECK_EQ(v2, 0xBBBB);
+
+    pesma_handle_free(server);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    CHECK_EQ(WIFEXITED(status) && WEXITSTATUS(status) == 0, 1);
+    printf("[TESTS] UDP readable_bytes + consecutive datagrams OK\n\n");
+}
+
+void test_udp_guards(void)
+{
+    printf("[TESTS] UDP guards\n");
+
+    /* NULL handle */
+    CHECK_EQ(pesma_udp_send_to(NULL, "127.0.0.1", 9100), -1);
+    CHECK_EQ(pesma_udp_recv_from(NULL, NULL, NULL, 0), -1);
+
+    /* non-socket handle (buffer) */
+    PHandle* buf = pesma_buffer_create(64);
+    CHECK_EQ(pesma_udp_send_to(buf, "127.0.0.1", 9100), -1);
+    CHECK_EQ(pesma_udp_recv_from(buf, NULL, NULL, 0), -1);
+    pesma_handle_free(buf);
+
+    /* TCP socket handle to UDP functions */
+    PHandle* tcp = pesma_tcp_listen(9103);
+    CHECK_EQ(tcp != NULL, 1);
+    if(tcp) {
+        CHECK_EQ(pesma_udp_send_to(tcp, "127.0.0.1", 9100), -1);
+        CHECK_EQ(pesma_udp_recv_from(tcp, NULL, NULL, 0), -1);
+        pesma_handle_free(tcp);
+    }
+
+    printf("[TESTS] UDP guards OK\n\n");
 }

@@ -20,6 +20,11 @@ PHandle* pesma_file_open(const char* path, int flags, mode_t mode)
 
     handle = pesma_internal_handle_create(P_TYPE_FILE, FILE_BUFFER_SIZE);
 
+    if(!handle) {
+        close(fd);
+        return NULL;
+    }
+
     handle->backend.file.fd = fd;
     handle->backend.file.path = strdup(path);
     if(!handle->backend.file.path) {
@@ -38,18 +43,18 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
     if(mkfifo(path, mode) == -1 && errno != EEXIST) {
         return NULL;  //EACCES, ENOENT, etc.
     }
-    
+
     struct stat buff;
     int fd = open(path, flags);
-    
+
     if(fd == -1)
         return NULL;
 
-    if(fstat(fd,&buff)==-1){
+    if(fstat(fd, &buff) == -1) {
         close(fd);
         return NULL;
     }
-    if(!S_ISFIFO(buff.st_mode)){
+    if(!S_ISFIFO(buff.st_mode)) {
         int saved = errno;
         close(fd);
         errno = saved;
@@ -57,6 +62,11 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
     }
 
     handle = pesma_internal_handle_create(P_TYPE_FILE, FILE_BUFFER_SIZE);
+
+    if(!handle) {
+        close(fd);
+        return NULL;
+    }
 
     handle->backend.file.fd = fd;
     handle->backend.file.path = strdup(path);
@@ -86,11 +96,7 @@ off_t pesma_file_size(PHandle* handle)
 }
 
 off_t pesma_file_seek(PHandle* handle, off_t offset, int whence)
-{
-    return lseek(handle->backend.file.fd, offset, whence);
-}
+{ return lseek(handle->backend.file.fd, offset, whence); }
 
 off_t pesma_file_tell(PHandle* handle)
-{
-    return lseek(handle->backend.file.fd, 0, SEEK_CUR);
-}
+{ return lseek(handle->backend.file.fd, 0, SEEK_CUR); }

@@ -43,7 +43,7 @@ Create UDP handle and perform I/O */
 PHandle* pesma_udp_connect(const char* host, uint16_t port); // connected UDP: send/recv
 PHandle* pesma_udp_bind(uint16_t port);                      // bound UDP: recv from anyone
 ssize_t  pesma_udp_send_to(PHandle* handle, const char* host, uint16_t port);
-ssize_t  pesma_udp_recv_from(PHandle* handle, char* out_host, size_t out_len, uint16_t* out_port);
+ssize_t  pesma_udp_recv_from(PHandle* handle, char* out_host, uint16_t* out_port, size_t out_len);
 
 /* Socket general
 General purpose socket operations */

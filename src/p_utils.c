@@ -8,9 +8,7 @@
 /* Utilities */
 
 PType pesma_handle_get_type(PHandle* handle)
-{
-    return handle->type;
-}
+{ return handle->type; }
 
 PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
 {
@@ -118,16 +116,20 @@ size_t pesma_writeable_bytes(PHandle* handle)
 /* Memory buffer (FIFO) */
 
 PHandle* pesma_buffer_create(size_t capacity)
-{
-    return pesma_internal_handle_create(P_TYPE_BUFFER, capacity);
-}
+{ return pesma_internal_handle_create(P_TYPE_BUFFER, capacity); }
 
 /* Universal send/recv functions */
 
 ssize_t pesma_recv(PHandle* handle, size_t len)
 {
+    if(!handle) {
+        fprintf(stderr, "[PESMA] recv: NULL handle\n");
+        return -1;
+    }
+
     if(handle->type == P_TYPE_BUFFER) {
-        return 0;
+        fprintf(stderr, "[PESMA] recv: Attempting i/o on buffer handle\n");
+        return -1;
     }
 
     int fd;
@@ -136,6 +138,14 @@ ssize_t pesma_recv(PHandle* handle, size_t len)
     case P_TYPE_FILE:
     case P_TYPE_FIFO: fd = handle->backend.file.fd; break;
     case P_TYPE_SOCKET:
+        if(handle->backend.socket.type == P_UDP) {
+            if(!handle->backend.socket.is_connected) {
+                fprintf(stderr,
+                    "[PESMA] recv: UDP handle is bound, not connected. Use pesma_udp_recv_from.\n");
+                return -1;
+            }
+            return pesma_udp_recv_from(handle, NULL, NULL, 0);
+        }
         if(handle->backend.socket.type == P_TCP_SERVER) {
             fprintf(stderr, "[PESMA] Attempting i/o on listening socket\n");
             return -1;
@@ -178,6 +188,14 @@ ssize_t pesma_send(PHandle* handle, size_t len)
     case P_TYPE_FILE:
     case P_TYPE_FIFO: fd = handle->backend.file.fd; break;
     case P_TYPE_SOCKET:
+        if(handle->backend.socket.type == P_UDP) {
+            if(!handle->backend.socket.is_connected) {
+                fprintf(stderr,
+                    "[PESMA] send: UDP handle is bound, not connected. Use pesma_udp_send_to.\n");
+                return -1;
+            }
+            return pesma_udp_send_to(handle, NULL, 0);
+        }
         if(handle->backend.socket.type == P_TCP_SERVER) {
             fprintf(stderr, "[PESMA] Attempting i/o on listening socket\n");
             return -1;
@@ -265,59 +283,37 @@ ssize_t pesma_internal_write(PHandle* handle, size_t type_size, void* value, con
 }
 
 ssize_t pesma_write_int8(PHandle* handle, int8_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "int8_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "int8_t"); }
 
 ssize_t pesma_write_int16(PHandle* handle, int16_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "int16_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "int16_t"); }
 
 ssize_t pesma_write_int32(PHandle* handle, int32_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "int32_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "int32_t"); }
 
 ssize_t pesma_write_int64(PHandle* handle, int64_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "int64_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "int64_t"); }
 
 ssize_t pesma_write_uint8(PHandle* handle, uint8_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "uint8_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "uint8_t"); }
 
 ssize_t pesma_write_uint16(PHandle* handle, uint16_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "uint16_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "uint16_t"); }
 
 ssize_t pesma_write_uint32(PHandle* handle, uint32_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "uint32_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "uint32_t"); }
 
 ssize_t pesma_write_uint64(PHandle* handle, uint64_t value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "uint64_t");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "uint64_t"); }
 
 ssize_t pesma_write_float(PHandle* handle, float value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "float");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "float"); }
 
 ssize_t pesma_write_double(PHandle* handle, double value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "double");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "double"); }
 
 ssize_t pesma_write_char(PHandle* handle, char value)
-{
-    return pesma_internal_write(handle, sizeof(value), &value, "char");
-}
+{ return pesma_internal_write(handle, sizeof(value), &value, "char"); }
 
 ssize_t pesma_write_bytestream(PHandle* handle, const char* str, size_t length)
 {
@@ -369,59 +365,37 @@ ssize_t pesma_internal_read(PHandle* handle, size_t type_size, void* value, cons
 }
 
 ssize_t pesma_read_int8(PHandle* handle, int8_t* value)
-{
-    return pesma_internal_read(handle, sizeof(int8_t), value, "int8_t");
-}
+{ return pesma_internal_read(handle, sizeof(int8_t), value, "int8_t"); }
 
 ssize_t pesma_read_int16(PHandle* handle, int16_t* value)
-{
-    return pesma_internal_read(handle, sizeof(int16_t), value, "int16_t");
-}
+{ return pesma_internal_read(handle, sizeof(int16_t), value, "int16_t"); }
 
 ssize_t pesma_read_int32(PHandle* handle, int32_t* value)
-{
-    return pesma_internal_read(handle, sizeof(int32_t), value, "int32_t");
-}
+{ return pesma_internal_read(handle, sizeof(int32_t), value, "int32_t"); }
 
 ssize_t pesma_read_int64(PHandle* handle, int64_t* value)
-{
-    return pesma_internal_read(handle, sizeof(int64_t), value, "int64_t");
-}
+{ return pesma_internal_read(handle, sizeof(int64_t), value, "int64_t"); }
 
 ssize_t pesma_read_uint8(PHandle* handle, uint8_t* value)
-{
-    return pesma_internal_read(handle, sizeof(uint8_t), value, "uint8_t");
-}
+{ return pesma_internal_read(handle, sizeof(uint8_t), value, "uint8_t"); }
 
 ssize_t pesma_read_uint16(PHandle* handle, uint16_t* value)
-{
-    return pesma_internal_read(handle, sizeof(uint16_t), value, "uint16_t");
-}
+{ return pesma_internal_read(handle, sizeof(uint16_t), value, "uint16_t"); }
 
 ssize_t pesma_read_uint32(PHandle* handle, uint32_t* value)
-{
-    return pesma_internal_read(handle, sizeof(uint32_t), value, "uint32_t");
-}
+{ return pesma_internal_read(handle, sizeof(uint32_t), value, "uint32_t"); }
 
 ssize_t pesma_read_uint64(PHandle* handle, uint64_t* value)
-{
-    return pesma_internal_read(handle, sizeof(uint64_t), value, "uint64_t");
-}
+{ return pesma_internal_read(handle, sizeof(uint64_t), value, "uint64_t"); }
 
 ssize_t pesma_read_float(PHandle* handle, float* value)
-{
-    return pesma_internal_read(handle, sizeof(float), value, "float");
-}
+{ return pesma_internal_read(handle, sizeof(float), value, "float"); }
 
 ssize_t pesma_read_double(PHandle* handle, double* value)
-{
-    return pesma_internal_read(handle, sizeof(double), value, "double");
-}
+{ return pesma_internal_read(handle, sizeof(double), value, "double"); }
 
 ssize_t pesma_read_char(PHandle* handle, char* value)
-{
-    return pesma_internal_read(handle, sizeof(char), value, "char");
-}
+{ return pesma_internal_read(handle, sizeof(char), value, "char"); }
 
 ssize_t pesma_read_bytestream(PHandle* handle, char* dst, size_t length)
 {

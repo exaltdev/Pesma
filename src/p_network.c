@@ -62,6 +62,11 @@ PHandle* pesma_tcp_connect(const char* host, uint16_t port)
 
     handle = pesma_internal_handle_create(P_TYPE_SOCKET, P_SOCKET_BUFFER_SIZE);
 
+    if(!handle) {
+        close(sockCli);
+        return NULL;
+    }
+
     handle->backend.socket.fd = sockCli;
     memcpy(&handle->backend.socket.addr, &peer_addr, peer_addr_len);
     handle->backend.socket.addr_len = peer_addr_len;
@@ -133,6 +138,12 @@ PHandle* pesma_tcp_listen(uint16_t port)
 
     handle = pesma_internal_handle_create(P_TYPE_SOCKET, P_SOCKET_BUFFER_SIZE);
 
+    if(!handle) {
+        close(sockServ);
+        return NULL;
+    }
+
+
     handle->backend.socket.fd = sockServ;
     memcpy(&handle->backend.socket.addr, &bound_addr, bound_addr_len);
     handle->backend.socket.addr_len = bound_addr_len;
@@ -166,6 +177,11 @@ PHandle* pesma_tcp_accept(PHandle* handle)
 
     client_handle = pesma_internal_handle_create(P_TYPE_SOCKET, P_SOCKET_BUFFER_SIZE);
 
+    if(!handle) {
+        close(sockCli);
+        return NULL;
+    }
+
     memcpy(&client_handle->backend.socket.addr, &client_addr, addr_size);
     client_handle->backend.socket.addr_len = addr_size;
 
@@ -180,40 +196,239 @@ PHandle* pesma_tcp_accept(PHandle* handle)
 
 PHandle* pesma_udp_connect(const char* host, uint16_t port)
 {
-    (void) host;
-    (void) port;
-    fprintf(stderr, "[PESMA] %s not implemented\n", __func__);
-    return NULL;
+    PHandle* handle;
+    int sockCli = -1;
+    struct addrinfo hints, *peerinfo, *p;
+    int rv;
+    char port_str[6];
+    struct sockaddr_storage peer_addr;
+    socklen_t peer_addr_len = 0;
+
+    snprintf(port_str, sizeof(port_str), "%u", port);
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+
+    if((rv = getaddrinfo(host, port_str, &hints, &peerinfo)) != 0) {
+        fprintf(stderr, "[PESMA] connect: getaddrinfo: %s\n", gai_strerror(rv));
+        return NULL;
+    }
+
+    for(p = peerinfo; p != NULL; p = p->ai_next) {
+        if((sockCli = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) == -1) {
+            continue;
+        }
+
+        if(connect(sockCli, p->ai_addr, p->ai_addrlen) == -1) {
+            fprintf(stderr, "[PESMA] connect: %s\n", strerror(errno));
+            close(sockCli);
+            sockCli = -1;
+            continue;
+        }
+
+        memcpy(&peer_addr, p->ai_addr, p->ai_addrlen);
+        peer_addr_len = p->ai_addrlen;
+        break;
+    }
+
+    freeaddrinfo(peerinfo);
+
+    if(p == NULL || sockCli == -1) {
+        fprintf(stderr, "[PESMA] connect: failed to connect to %s:%u\n", host, port);
+        return NULL;
+    }
+
+    handle = pesma_internal_handle_create(P_TYPE_SOCKET, P_SOCKET_BUFFER_SIZE);
+
+    if(!handle) {
+        close(sockCli);
+        return NULL;
+    }
+
+    handle->backend.socket.fd = sockCli;
+    memcpy(&handle->backend.socket.addr, &peer_addr, peer_addr_len);
+    handle->backend.socket.addr_len = peer_addr_len;
+    handle->backend.socket.type = P_UDP;
+    handle->backend.socket.is_connected = true;
+
+    return handle;
 }
 
 PHandle* pesma_udp_bind(uint16_t port)
 {
-    (void) port;
-    fprintf(stderr, "[PESMA] %s not implemented\n", __func__);
-    return NULL;
+    PHandle* handle;
+    int sockServ = -1;
+    struct addrinfo hints, *servinfo, *p;
+    int yes = 1;
+    int rv;
+    char port_str[6];
+    struct sockaddr_storage bound_addr;
+    socklen_t bound_addr_len = 0;
+
+    snprintf(port_str, sizeof(port_str), "%u", port);
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_flags = AI_PASSIVE;
+
+    if((rv = getaddrinfo(NULL, port_str, &hints, &servinfo)) != 0) {
+        fprintf(stderr, "[PESMA] listen: getaddrinfo: %s\n", gai_strerror(rv));
+        return NULL;
+    }
+
+    for(p = servinfo; p != NULL; p = p->ai_next) {
+        if((sockServ = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) == -1) {
+            continue;
+        }
+
+        if(setsockopt(sockServ, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) == -1) {
+            fprintf(stderr, "[PESMA] listen: setsockopt: %s\n", strerror(errno));
+            close(sockServ);
+            sockServ = -1;
+            continue;
+        }
+
+        if(bind(sockServ, p->ai_addr, p->ai_addrlen) == -1) {
+            fprintf(stderr, "[PESMA] listen: bind: %s\n", strerror(errno));
+            close(sockServ);
+            sockServ = -1;
+            continue;
+        }
+
+        memcpy(&bound_addr, p->ai_addr, p->ai_addrlen);
+        bound_addr_len = p->ai_addrlen;
+        break;
+    }
+
+    freeaddrinfo(servinfo);
+
+    if(p == NULL || sockServ == -1) {
+        fprintf(stderr, "[PESMA] listen: failed to bind any address\n");
+        return NULL;
+    }
+
+    handle = pesma_internal_handle_create(P_TYPE_SOCKET, P_SOCKET_BUFFER_SIZE);
+
+    if(!handle) {
+        close(sockServ);
+        return NULL;
+    }
+
+    handle->backend.socket.fd = sockServ;
+    memcpy(&handle->backend.socket.addr, &bound_addr, bound_addr_len);
+    handle->backend.socket.addr_len = bound_addr_len;
+    handle->backend.socket.type = P_UDP;
+    handle->backend.socket.is_connected = false;
+
+    return handle;
 }
 
 ssize_t pesma_udp_send_to(PHandle* handle, const char* host, uint16_t port)
 {
-    (void) handle;
-    (void) host;
-    (void) port;
-    fprintf(stderr, "[PESMA] %s not implemented\n", __func__);
-    return -1;
+    PBuffer* buff;
+    int fd;
+    ssize_t total = -1;
+    struct addrinfo hints, *peerinfo, *p;
+    int rv;
+    char port_str[6];
+
+    if(!handle) {
+        fprintf(stderr, "[PESMA] send_to: NULL handle\n");
+        return -1;
+    }
+
+    if(handle->type != P_TYPE_SOCKET) {
+        fprintf(stderr, "[PESMA] send_to: Attempting i/o on non socket handle\n");
+        return -1;
+    }
+
+    if(handle->backend.socket.type != P_UDP) {
+        fprintf(stderr, "[PESMA] send_to: Attempting i/o on TCP socket handle\n");
+        return -1;
+    }
+
+    buff = pesma_internal_get_wbuff(handle);
+    fd = handle->backend.socket.fd;
+
+    if(!host) {
+        if(!handle->backend.socket.is_connected) {
+            fprintf(stderr, "[PESMA] send_to: bound handle needs explicit host:port\n");
+            return -1;
+        }
+        total = sendto(fd, buff->data, buff->used, 0, NULL, 0);
+    }
+    else {
+        snprintf(port_str, sizeof(port_str), "%u", port);
+
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+
+        if((rv = getaddrinfo(host, port_str, &hints, &peerinfo)) != 0) {
+            fprintf(stderr, "[PESMA] send_to: getaddrinfo: %s\n", gai_strerror(rv));
+            return -1;
+        }
+
+        for(p = peerinfo; p != NULL; p = p->ai_next) {
+            total = sendto(fd, buff->data, buff->used, 0, p->ai_addr, p->ai_addrlen);
+            if(total != -1)
+                break;
+        }
+        freeaddrinfo(peerinfo);
+    }
+
+    if(total < 0)
+        return total;
+
+    pesma_buffer_clear(handle, 'w');
+
+    return total;
 }
 
-ssize_t pesma_udp_recv_from(PHandle* handle, char* out_host, size_t out_len, uint16_t* out_port)
+ssize_t pesma_udp_recv_from(PHandle* handle, char* out_host, uint16_t* out_port, size_t out_len)
 {
-    (void) handle;
-    (void) out_host;
-    (void) out_len;
-    (void) out_port;
-    fprintf(stderr, "[PESMA] %s not implemented\n", __func__);
-    return -1;
+    PBuffer* buff;
+    struct sockaddr_storage src;
+    socklen_t src_len = sizeof(src);
+    ssize_t total;
+
+    if(!handle) {
+        fprintf(stderr, "[PESMA] recv_from: NULL handle\n");
+        return -1;
+    }
+
+    if(handle->type != P_TYPE_SOCKET) {
+        fprintf(stderr, "[PESMA] recv_from: Attempting i/o on non socket handle\n");
+        return -1;
+    }
+
+    if(handle->backend.socket.type != P_UDP) {
+        fprintf(stderr, "[PESMA] recv_from: Attempting i/o on TCP socket handle\n");
+        return -1;
+    }
+
+
+    buff = pesma_internal_get_rbuff(handle);
+    pesma_buffer_clear(handle, 'r');
+
+    total = recvfrom(
+        handle->backend.socket.fd, buff->data, buff->size, 0, (struct sockaddr*) &src, &src_len);
+    if(total < 0)
+        return total;
+
+    if(out_host && out_len > 0)
+        inet_ntop(AF_INET, &((struct sockaddr_in*) &src)->sin_addr, out_host, out_len);
+    if(out_port)
+        *out_port = ntohs(((struct sockaddr_in*) &src)->sin_port);
+
+    buff->front = (size_t) total;
+    buff->used = (size_t) total;
+    return total;
 }
 
 /* Socket utils */
-//TODO: Check !handle before dereferencing
 
 int pesma_socket_shutdown(PHandle* handle, int how)
 {
