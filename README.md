@@ -2,8 +2,8 @@
 
 A small C99 library for building wire protocols.
 
-Pesma handles the byte transport — TCP sockets, files, FIFOs, and in-memory
-buffers — behind one opaque handle type with endianness-correct typed I/O.
+Pesma handles the byte transport - TCP and UDP sockets, files, FIFOs, and in-memory
+buffers - behind one opaque handle type with endianness-correct typed I/O.
 
 This is meant to allow developers to write any needed protocol with verbose, typed
 read write functions. The API in principle behaves the same whether the 
@@ -13,7 +13,7 @@ handle is bound to a socket, file or buffer.
 
 ## Features
 
-- **One API, four backends.** TCP sockets, files, FIFOs, and memory buffers
+- **One API, four backends.** TCP and UDP sockets, files, FIFOs, and memory buffers
   all flow through the same `pesma_read_*` / `pesma_write_*` typed helpers.
 - **Opaque handles.** `pesma.h` forward-declares `PHandle`; the struct
   layout is not a compatibility promise.
@@ -24,7 +24,9 @@ handle is bound to a socket, file or buffer.
   `double`, `char`, and raw byte streams.
 - **POSIX-faithful file API.** `pesma_file_open` takes `open(2)` flags
   and `mode_t`, not string modes.
-- **Thread-friendly.** Handles are I/O primitives — you compose them into
+- **UDP** Connected and bound sockets function, one datagram per i/o call. 
+- **Poll** `pesma_poll_single/multi` - `poll(2)` wrapper for fd-backed PHandle
+- **Thread-friendly.** Handles are I/O primitives - you compose them into
   threads or event loops as your architecture demands.
 - **CMake FetchContent-ready.** `GIT_REPOSITORY` + `GIT_TAG <ver>`, zero
   external dependencies.
@@ -36,7 +38,7 @@ handle is bound to a socket, file or buffer.
 
 - **Why up-to-n `pesma_recv` / `pesma_send`?** One syscall per call,
   return whatever arrived. Callers loop for "exactly n". This keeps the
-  library out of the blocking-vs-nonblocking decision — that belongs in
+  library out of the blocking-vs-nonblocking decision - that belongs in
   the wrapper layer where the application has context. The consumer can
   and is encouraged to write a wrapper if they need "exactly n" bytes,
   which is done similarly to basic send/recv architecture
@@ -45,7 +47,7 @@ handle is bound to a socket, file or buffer.
 - **Why POSIX `open(2)` flags instead of `fopen`-style string modes?**
   Strings conflate four orthogonal concerns (`O_RDWR` / `O_WRONLY`,
   `O_CREAT`, `O_TRUNC`, `O_APPEND`). stdio has no way to express "create
-  if missing, don't truncate" — a pattern real code needs constantly.
+  if missing, don't truncate" - a pattern real code needs constantly.
   The original spec (v0.1) had a string mode parser, but POSIX flags
   turned out to be more ergonomic.
 
@@ -55,12 +57,12 @@ handle is bound to a socket, file or buffer.
   If host byte order writes exist, `pesma_write_bytestream` allows for
   raw byte transport.
 
-- **Why opaque handles?** The alternative — exposing `struct PHandle` —
+- **Why opaque handles?** The alternative - exposing `struct PHandle` -
   freezes every internal field forever. Opacity means the buffer model,
   the union layout, the fd storage can all change without breaking
   consumers. Consumers can query buffer space to read/write with 
-  `pesma_readable/writable_bytes` helpers. As `pesma_send/recv` already
-  returns bytes count read/wrote, theese 2 helpers are the only ones
+  `pesma_readable/writeable_bytes` helpers. As `pesma_send/recv` already
+  returns bytes count read/written, these 2 helpers are the only ones
   needed to keep state
 
 - **Why one ring for buffer handles, two for sockets/files?** A buffer
@@ -69,7 +71,7 @@ handle is bound to a socket, file or buffer.
   arrive from the OS at unpredictable times into a receive ring and 
   leave into a send ring on their own schedules. An architecture of
   two buffers was tried in a previous version (v0.2), but it proved
-  unmanagable with conventional methods
+  unmanageable with conventional methods
 
 ---
 
@@ -79,7 +81,7 @@ handle is bound to a socket, file or buffer.
 
 - C99 compiler (GCC or Clang)
 - POSIX environment (Linux tested; other POSIX should work but untested)
-- CMake 3.15 or newer (only for consumers / installation — local dev build uses `make`)
+- CMake 3.15 or newer (only for consumers / installation - local dev build uses `make`)
 
 ### From source
 
@@ -96,7 +98,7 @@ make clean      # removes build/ and src/obj/
 include(FetchContent)
 FetchContent_Declare(pesma
     GIT_REPOSITORY https://github.com/exaltdev/Pesma.git
-    GIT_TAG        v0.2
+    GIT_TAG        v0.3
 )
 FetchContent_MakeAvailable(pesma)
 
@@ -116,6 +118,16 @@ If you want to test the install rules locally anyway:
 cmake -B build-cmake -S .
 cmake --build build-cmake
 cmake --install build-cmake --prefix /usr/local
+```
+
+### Compile commands (for LSP / IDE tooling)
+
+The Makefile doesn't emit compile_commands.json. Use one of:
+
+```bash
+cmake -B build-cmake -S .   # CMake generates it
+# or
+bear -- make                # intercept the make invocation
 ```
 
 ---
@@ -160,7 +172,7 @@ int main(void) {
     if (!client) { pesma_handle_free(server); return 1; }
 
     pesma_recv(client, 64);
-    size_t n = pesma_readable_bytes(client);
+    ssize_t n = pesma_readable_bytes(client);
     char buf[64] = {0};
     pesma_read_bytestream(client, buf, n);
     printf("got: %s\n", buf);
@@ -199,54 +211,45 @@ See **`inc/pesma.h`** for the complete public API with doc comments.
 
 Categories:
 
-- **TCP sockets** — `pesma_tcp_connect`, `pesma_tcp_listen`, `pesma_tcp_accept`
-- **Socket utilities** — `pesma_socket_shutdown`, `set_nonblock`,
+- **TCP sockets** - `pesma_tcp_connect`, `pesma_tcp_listen`, `pesma_tcp_accept`
+- **UDP sockets** — `pesma_udp_connect`, `pesma_udp_bind`, `pesma_udp_send_to`, `pesma_udp_recv_from`
+- **Socket utilities** - `pesma_socket_shutdown`, `set_nonblock`,
   `set_reuseaddr`, `set_keepalive`, `set_nodelay`, `get_error`, `get_peer`,
   `get_local`
-- **File / FIFO** — `pesma_file_open`, `pesma_fifo_open`, `pesma_file_size`,
+- **File / FIFO** - `pesma_file_open`, `pesma_fifo_open`, `pesma_file_size`,
   `pesma_file_seek`, `pesma_file_tell`
-- **Buffer** — `pesma_buffer_create`
-- **Typed I/O** — `pesma_read_*` / `pesma_write_*` for all primitive types
-- **Byte I/O** — `pesma_send`, `pesma_recv`, `pesma_read_bytestream`,
+- **Polling** — `pesma_poll_single`, `pesma_poll_multi`
+- **Buffer** - `pesma_buffer_create`
+- **Typed I/O** - `pesma_read_*` / `pesma_write_*` for all primitive types
+- **Byte I/O** - `pesma_send`, `pesma_recv`, `pesma_read_bytestream`,
   `pesma_write_bytestream`
-- **Space queries** — `pesma_readable_bytes`, `pesma_writable_bytes`
-- **Utilities** — `pesma_handle_get_type`, `pesma_handle_free`, `pesma_buffer_clear`
+- **Space queries** - `pesma_readable_bytes`, `pesma_writeable_bytes`
+- **Utilities** - `pesma_handle_get_type`, `pesma_handle_free`, `pesma_buffer_clear`
 
 
 ---
 
 ## Status
 
-**v0.2 is the current stable pin.** It has:
+**v0.3 is the current stable pin.** It has:
 
 - TCP sockets (client, server, accept, full socket options)
+- UDP sockets (connected + bound modes, explicit-dest send_to / recv_from)
 - File I/O with POSIX flags
-- FIFO I/O with POSIX flags
-- Memory buffer FIFOs
+- FIFO I/O with POSIX flags (rejects non-FIFOs)
+- Memory buffer (single shared ring)
 - Full typed I/O with endianness handling
-- Opaque handles
+- Fully opaque PHandle
+- pesma_poll_single / pesma_poll_multi (poll wrapper for any fd handle)
+- pesma_readable_bytes / pesma_writeable_bytes public space queries
 
-**v0.3 in progress.** Adds:
-
-- Fully opaque `PHandle` (compiler-enforced, `pesma.h` alone is sufficient
-  for consumers)
-- Unified buffer semantics (single ring for `P_TYPE_BUFFER`, no sync required)
-- `pesma_readable_bytes` / `pesma_writable_bytes` public space queries
-- FIFO hardening (type verification after open)
-- `pesma_network_wait` (single-fd poll wrapper)
-- UDP (four functions)
-
-
-**Pre-1.0.** API may change between minor versions. `v0.2` is pinned;
-`v0.3` will be the next breaking-tag pin once UDP and `network_wait` land.
+**Pre-1.0.** API may change between minor versions. v0.2 and v0.3 are
+both tagged; v0.3 is the current recommendation.
 
 ---
 
 ## Known limitations
 
-- **UDP**: declared in `pesma.h`, not yet implemented (functions return
-  NULL / -1).
-- **`pesma_network_wait`**: declared in `pesma.h`, not yet implemented.
 - **IPv4 only**: `pesma_tcp_connect`, `pesma_tcp_listen`, and the socket
   getters cast to `sockaddr_in` unconditionally. IPv6 support is planned
   for a later version.
