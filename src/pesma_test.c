@@ -755,7 +755,7 @@ void test_poll_single_fifo_timeout(void)
         PHandle* h = pesma_fifo_open(fifo_path, O_WRONLY, 0666);
         if(!h)
             exit(1);
-        sleep_ms(50);
+        sleep_ms(200);
         pesma_write_uint32(h, 0xDEADBEEF);
         pesma_send(h, 4);
         pesma_handle_free(h);
@@ -848,6 +848,7 @@ void test_udp_connected_roundtrip(void)
 
     pid_t pid = fork();
     if(pid == 0) {
+        pesma_handle_free(server);
         PHandle* client = pesma_udp_connect("127.0.0.1", 9100);
         if(!client)
             exit(1);
@@ -931,6 +932,7 @@ void test_udp_zero_byte_datagram(void)
 
     pid_t pid = fork();
     if(pid == 0) {
+        pesma_handle_free(server);
         PHandle* client = pesma_udp_connect("127.0.0.1", 9105);
         if(!client)
             exit(1);
@@ -968,6 +970,7 @@ void test_udp_out_host_port_populated(void)
 
     pid_t pid = fork();
     if(pid == 0) {
+        pesma_handle_free(server);
         PHandle* client = pesma_udp_connect("127.0.0.1", 9107);
         if(!client)
             exit(1);
@@ -1014,6 +1017,7 @@ void test_udp_readable_bytes_consecutive(void)
 
     pid_t pid = fork();
     if(pid == 0) {
+        pesma_handle_free(server);
         PHandle* client = pesma_udp_connect("127.0.0.1", 9106);
         if(!client)
             exit(1);

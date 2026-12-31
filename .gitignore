@@ -71,3 +71,6 @@ rwtest.txt
 
 # build dir
 build
+
+#log files
+*.log
