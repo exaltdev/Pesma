@@ -10,13 +10,17 @@
 PType pesma_handle_get_type(PHandle* handle)
 {
     if(!handle)
-        return -1;
+        return 0;
     return handle->type;
 }
 
 PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
 {
-    PHandle* handle = calloc(sizeof(*handle), 1);
+    PHandle* handle;
+    PBuffer* buff;
+    uint8_t* data;
+
+    handle = calloc(sizeof(*handle), 1);
     if(!handle) {
         fprintf(stderr, "[PESMA] handle creation: calloc fail (handle)\n");
         return NULL;
@@ -25,8 +29,9 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
     handle->backend.file.fd = -1;
     handle->backend.socket.fd = -1;
 
-    PBuffer* buff = pesma_internal_get_wbuff(handle);
-    uint8_t* data = calloc(buffer_size, 1);
+    buff = pesma_internal_get_wbuff(handle);
+    data = calloc(buffer_size, 1);
+
     if(data == NULL) {
         fprintf(stderr, "[PESMA] handle creation: calloc fail (buffer)\n");
         pesma_handle_free(handle);
@@ -87,9 +92,10 @@ int pesma_handle_free(PHandle* handle)
 
 int pesma_buffer_clear(PHandle* handle, char type)
 {
+    PBuffer* buff;
+
     if(!handle)
         return -1;
-    PBuffer* buff;
     if(type == 'w')
         buff = pesma_internal_get_wbuff(handle);
     else if(type == 'r')
@@ -126,75 +132,24 @@ PHandle* pesma_buffer_create(size_t capacity)
 
 /* Universal send/recv functions */
 
-ssize_t pesma_recv(PHandle* handle, size_t len)
-{
-    if(!handle) {
-        fprintf(stderr, "[PESMA] recv: NULL handle\n");
-        return -1;
-    }
-
-    if(handle->type == P_TYPE_BUFFER) {
-        fprintf(stderr, "[PESMA] recv: Attempting i/o on buffer handle\n");
-        return -1;
-    }
-
-    int fd;
-    int is_socket = 0;
-    switch(handle->type) {
-    case P_TYPE_FILE:
-    case P_TYPE_FIFO: fd = handle->backend.file.fd; break;
-    case P_TYPE_SOCKET:
-        if(handle->backend.socket.type == P_UDP) {
-            if(!handle->backend.socket.is_connected) {
-                fprintf(stderr,
-                    "[PESMA] recv: UDP handle is bound, not connected. Use pesma_udp_recv_from.\n");
-                return -1;
-            }
-            return pesma_udp_recv_from(handle, NULL, NULL, 0);
-        }
-        if(handle->backend.socket.type == P_TCP_SERVER) {
-            fprintf(stderr, "[PESMA] Attempting i/o on listening socket\n");
-            return -1;
-        }
-        fd = handle->backend.socket.fd;
-        is_socket = 1;
-        break;
-    default: return -1;
-    }
-
-    PBuffer* buff = pesma_internal_get_rbuff(handle);
-    size_t space = buff->size - buff->used;
-    size_t to_read = len < space ? len : space;
-    if(to_read == 0)
-        return 0;
-
-    size_t first = buff->size - buff->front;
-    if(first > to_read)
-        first = to_read;
-
-    ssize_t total = is_socket ? recv(fd, buff->data + buff->front, first, 0)
-                              : read(fd, buff->data + buff->front, first);
-    if(total <= 0)
-        return total;
-
-    buff->front = (buff->front + total) % buff->size;
-    buff->used += total;
-
-    return total;
-}
-
 ssize_t pesma_send(PHandle* handle, size_t len)
 {
+    int fd;
+    int is_socket;
+    PBuffer* buff;
+    size_t to_send, first;
+    ssize_t total;
+
     if(!handle) {
-        fprintf(stderr, "[PESMA] recv: NULL handle\n");
+        fprintf(stderr, "[PESMA] send: NULL handle\n");
         return -1;
     }
 
     if(handle->type == P_TYPE_BUFFER)
+        //noop
         return 0;
 
-    int fd;
-    int is_socket = 0;
+    is_socket = 0;
     switch(handle->type) {
     case P_TYPE_FILE:
     case P_TYPE_FIFO: fd = handle->backend.file.fd; break;
@@ -217,17 +172,17 @@ ssize_t pesma_send(PHandle* handle, size_t len)
     default: return -1;
     }
 
-    PBuffer* buff = pesma_internal_get_wbuff(handle);
-    size_t to_send = len < buff->used ? len : buff->used;
+    buff = pesma_internal_get_wbuff(handle);
+    to_send = len < buff->used ? len : buff->used;
     if(to_send == 0)
         return 0;
 
-    size_t first = buff->size - buff->back;
+    first = buff->size - buff->back;
     if(first > to_send)
         first = to_send;
 
-    ssize_t total = is_socket ? send(fd, buff->data + buff->back, first, 0)
-                              : write(fd, buff->data + buff->back, first);
+    total = is_socket ? send(fd, buff->data + buff->back, first, 0)
+                      : write(fd, buff->data + buff->back, first);
     if(total <= 0)
         return total;
 
@@ -237,13 +192,78 @@ ssize_t pesma_send(PHandle* handle, size_t len)
     return total;
 }
 
+ssize_t pesma_recv(PHandle* handle, size_t len)
+{
+    int fd;
+    int is_socket;
+    PBuffer* buff;
+    size_t space, to_read, first;
+    ssize_t total;
+
+    if(!handle) {
+        fprintf(stderr, "[PESMA] recv: NULL handle\n");
+        return -1;
+    }
+
+    if(handle->type == P_TYPE_BUFFER) {
+        fprintf(stderr, "[PESMA] recv: Attempting i/o on buffer handle\n");
+        return -1;
+    }
+
+    is_socket = 0;
+    switch(handle->type) {
+    case P_TYPE_FILE:
+    case P_TYPE_FIFO: fd = handle->backend.file.fd; break;
+    case P_TYPE_SOCKET:
+        if(handle->backend.socket.type == P_UDP) {
+            if(!handle->backend.socket.is_connected) {
+                fprintf(stderr,
+                    "[PESMA] recv: UDP handle is bound, not connected. Use pesma_udp_recv_from.\n");
+                return -1;
+            }
+            return pesma_udp_recv_from(handle, NULL, NULL, 0);
+        }
+        if(handle->backend.socket.type == P_TCP_SERVER) {
+            fprintf(stderr, "[PESMA] Attempting i/o on listening socket\n");
+            return -1;
+        }
+        fd = handle->backend.socket.fd;
+        is_socket = 1;
+        break;
+    default: return -1;
+    }
+
+    buff = pesma_internal_get_rbuff(handle);
+    space = buff->size - buff->used;
+    to_read = len < space ? len : space;
+    if(to_read == 0)
+        return 0;
+
+    first = buff->size - buff->front;
+    if(first > to_read)
+        first = to_read;
+
+    total = is_socket ? recv(fd, buff->data + buff->front, first, 0)
+                      : read(fd, buff->data + buff->front, first);
+    if(total <= 0)
+        return total;
+
+    buff->front = (buff->front + total) % buff->size;
+    buff->used += total;
+
+    return total;
+}
+
 /* BE bytes -> native value */
 void pesma_internal_be_to_value(const uint8_t* in, size_t size, void* value)
 {
     static const uint16_t probe = 1;
-    int host_is_le = *(const uint8_t*) &probe == 1;
+    int host_is_le;
+    uint8_t* bytes;
 
-    uint8_t* bytes = (uint8_t*) value;
+
+    host_is_le = *(const uint8_t*) &probe == 1;
+    bytes = (uint8_t*) value;
     if(host_is_le) {
         for(size_t i = 0; i < size; i++) bytes[i] = in[size - 1 - i];
     }
@@ -256,9 +276,12 @@ void pesma_internal_be_to_value(const uint8_t* in, size_t size, void* value)
 void pesma_internal_value_to_be(uint8_t* out, size_t size, void* value)
 {
     static const uint16_t probe = 1;
-    int host_is_le = *(const uint8_t*) &probe == 1;
+    int host_is_le;
+    const uint8_t* bytes;
 
-    const uint8_t* bytes = (const uint8_t*) value;
+    host_is_le = *(const uint8_t*) &probe == 1;
+
+    bytes = (const uint8_t*) value;
     if(host_is_le) {
         for(size_t i = 0; i < size; i++) out[i] = bytes[size - 1 - i];
     }
@@ -271,14 +294,20 @@ void pesma_internal_value_to_be(uint8_t* out, size_t size, void* value)
 
 ssize_t pesma_internal_write(PHandle* handle, size_t type_size, void* value, const char* message)
 {
-    uint8_t* data;
     uint8_t bytes[P_MAX_TYPE_SIZE] = {0};
+    PBuffer* buff;
+    uint8_t* data;
 
-    PBuffer* buff = pesma_internal_get_wbuff(handle);
+    if(!handle) {
+        fprintf(stderr, "[PESMA] write_%s: NULL handle\n", message);
+        return -1;
+    }
+
+    buff = pesma_internal_get_wbuff(handle);
     data = buff->data;
 
     if(buff->size - buff->used < type_size) {
-        fprintf(stderr, "[PESMA] The write buffer size is to small to write %s\n", message);
+        fprintf(stderr, "[PESMA] The write buffer size is too small to write %s\n", message);
         return -1;
     }
 
@@ -328,14 +357,20 @@ ssize_t pesma_write_char(PHandle* handle, char value)
 
 ssize_t pesma_write_bytestream(PHandle* handle, const char* str, size_t length)
 {
+    PBuffer* buff;
     uint8_t* data;
 
-    PBuffer* buff = pesma_internal_get_wbuff(handle);
+    if(!handle) {
+        fprintf(stderr, "[PESMA] write_bytestream: NULL handle\n");
+        return -1;
+    }
+
+    buff = pesma_internal_get_wbuff(handle);
     data = buff->data;
 
     if(buff->size - buff->used < length) {
         fprintf(stderr,
-            "[PESMA] The write buffer size is to small to write string length %zu\n",
+            "[PESMA] The write buffer size is too small to write string length %zu\n",
             length);
         return -1;
     }
@@ -353,10 +388,16 @@ ssize_t pesma_write_bytestream(PHandle* handle, const char* str, size_t length)
 
 ssize_t pesma_internal_read(PHandle* handle, size_t type_size, void* value, const char* message)
 {
+    PBuffer* buff;
     uint8_t* data;
     uint8_t bytes[P_MAX_TYPE_SIZE] = {0};
 
-    PBuffer* buff = pesma_internal_get_rbuff(handle);
+    if(!handle) {
+        fprintf(stderr, "[PESMA] read_%s: NULL handle\n", message);
+        return -1;
+    }
+
+    buff = pesma_internal_get_rbuff(handle);
     data = buff->data;
     if(type_size > buff->used) {
         fprintf(stderr,
@@ -410,9 +451,15 @@ ssize_t pesma_read_char(PHandle* handle, char* value)
 
 ssize_t pesma_read_bytestream(PHandle* handle, char* dst, size_t length)
 {
+    PBuffer* buff;
     uint8_t* data;
 
-    PBuffer* buff = pesma_internal_get_rbuff(handle);
+    if(!handle) {
+        fprintf(stderr, "[PESMA] read_bytestream: NULL handle\n");
+        return -1;
+    }
+
+    buff = pesma_internal_get_rbuff(handle);
     data = buff->data;
 
     if(buff->used < length) {

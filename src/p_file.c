@@ -39,13 +39,14 @@ PHandle* pesma_file_open(const char* path, int flags, mode_t mode)
 PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
 {
     PHandle* handle;
+    struct stat buff;
+    int fd = open(path, flags);
 
     if(mkfifo(path, mode) == -1 && errno != EEXIST) {
         return NULL;  //EACCES, ENOENT, etc.
     }
 
-    struct stat buff;
-    int fd = open(path, flags);
+    fd = open(path, flags);
 
     if(fd == -1)
         return NULL;
@@ -83,7 +84,6 @@ off_t pesma_file_size(PHandle* handle)
 {
     if(!handle)
         return -1;
-
 
     off_t current = lseek(handle->backend.file.fd, 0, SEEK_CUR);
     if(current == -1)

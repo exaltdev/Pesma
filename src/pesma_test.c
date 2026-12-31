@@ -60,6 +60,7 @@ void test_udp_guards(void);
 void test_null_guards(void);
 void test_byte_counts(void);
 void test_wrong_type_guards(void);
+void test_udp_send_to_connected_dest(void);
 
 static void sleep_ms(int ms)
 {
@@ -117,6 +118,7 @@ static const TestCase tests[] = {
     {"udp out host/port", test_udp_out_host_port_populated},
     {"udp readable consecutive", test_udp_readable_bytes_consecutive},
     {"udp guards", test_udp_guards},
+    {"udp send_to connected dest", test_udp_send_to_connected_dest},
     {"null guards", test_null_guards},
     {"byte counts", test_byte_counts},
     {"wrong type guards", test_wrong_type_guards},
@@ -408,7 +410,7 @@ void test_fifo_roundtrip(void)
         if(!h)
             exit(1);
 
-        pesma_write_uint32(h, 0xCAFEBABE);
+        pesma_write_uint32(h, 0xDEADBEEF);
         if(pesma_send(h, 4) != 4) {
             pesma_handle_free(h);
             exit(2);
@@ -424,7 +426,7 @@ void test_fifo_roundtrip(void)
         pesma_recv(h, 4);
         uint32_t v = 0;
         pesma_read_uint32(h, &v);
-        CHECK_EQ(v, 0xCAFEBABE);
+        CHECK_EQ(v, 0xDEADBEEF);
         pesma_handle_free(h);
     }
 
@@ -596,15 +598,15 @@ void test_socket_get_error(void)
 {
     printf("[TESTS] socket_get_error\n");
 
-    /* Non-socket handle → -1 */
+    /* Non-socket handle => -1 */
     PHandle* buf = pesma_buffer_create(64);
     CHECK_EQ(pesma_socket_get_error(buf), -1);
     pesma_handle_free(buf);
 
-    /* NULL → -1 */
+    /* NULL => -1 */
     CHECK_EQ(pesma_socket_get_error(NULL), -1);
 
-    /* Healthy connected socket → 0. Fork: child = server, parent = client. */
+    /* Healthy connected socket => 0. Fork: child = server, parent = client. */
     pid_t pid = fork();
     if(pid == 0) {
         PHandle* serv = pesma_tcp_listen(9091);
@@ -683,9 +685,9 @@ void test_poll_single_socket_idle(void)
     PHandle* client = pesma_tcp_accept(serv);
     CHECK_EQ(client != NULL, 1);
     if(client) {
-        /* No data from peer → POLLIN times out */
+        /* No data from peer => POLLIN times out */
         CHECK_EQ(pesma_poll_single(client, POLLIN, 100), 0);
-        /* Socket is writable → POLLOUT fires immediately */
+        /* Socket is writable => POLLOUT fires immediately */
         short r = pesma_poll_single(client, POLLOUT, 100);
         CHECK_EQ((r & POLLOUT) != 0, 1);
         pesma_handle_free(client);
@@ -754,7 +756,7 @@ void test_poll_single_fifo_timeout(void)
         if(!h)
             exit(1);
         sleep_ms(50);
-        pesma_write_uint32(h, 0xCAFEBABE);
+        pesma_write_uint32(h, 0xDEADBEEF);
         pesma_send(h, 4);
         pesma_handle_free(h);
         exit(0);
@@ -770,7 +772,7 @@ void test_poll_single_fifo_timeout(void)
         pesma_recv(h, 4);
         uint32_t v = 0;
         pesma_read_uint32(h, &v);
-        CHECK_EQ(v, 0xCAFEBABE);
+        CHECK_EQ(v, 0xDEADBEEF);
         pesma_handle_free(h);
     }
 
@@ -850,7 +852,7 @@ void test_udp_connected_roundtrip(void)
         if(!client)
             exit(1);
 
-        pesma_write_uint32(client, 0xCAFEBABE);
+        pesma_write_uint32(client, 0xDEADBEEF);
         ssize_t sent = pesma_send(client, 4); /* delegates to udp_send_to(NULL, NULL) */
         if(sent != 4) {
             pesma_handle_free(client);
@@ -867,7 +869,7 @@ void test_udp_connected_roundtrip(void)
 
     uint32_t v = 0;
     pesma_read_uint32(server, &v);
-    CHECK_EQ(v, 0xCAFEBABE);
+    CHECK_EQ(v, 0xDEADBEEF);
 
     pesma_handle_free(server);
 
@@ -933,7 +935,7 @@ void test_udp_zero_byte_datagram(void)
         if(!client)
             exit(1);
 
-        /* empty write buffer → 0-byte datagram */
+        /* empty write buffer => 0-byte datagram */
         ssize_t sent = pesma_send(client, 0);
         if(sent != 0) {
             pesma_handle_free(client);
@@ -1091,6 +1093,16 @@ void test_null_guards(void)
 
     char buf[64];
 
+    /* typed helpers (via internal write/read NULL guards) */
+    uint32_t dummy_u32 = 0;
+    int8_t dummy_i8 = 0;
+    CHECK_EQ(pesma_write_uint32(NULL, 0), -1);
+    CHECK_EQ(pesma_write_int8(NULL, 0), -1);
+    CHECK_EQ(pesma_read_uint32(NULL, &dummy_u32), -1);
+    CHECK_EQ(pesma_read_int8(NULL, &dummy_i8), -1);
+    CHECK_EQ(pesma_write_bytestream(NULL, "x", 1), -1);
+    CHECK_EQ(pesma_read_bytestream(NULL, buf, 1), -1);
+
     /* socket creation */
     CHECK_EQ(pesma_tcp_accept(NULL) == NULL, 1);
 
@@ -1148,7 +1160,7 @@ void test_byte_counts(void)
     CHECK_EQ(pesma_writeable_bytes(h), (ssize_t) 1024);
 
     /* Buffer clear resets both */
-    pesma_write_uint32(h, 0xCAFEBABE);
+    pesma_write_uint32(h, 0xDEADBEEF);
     pesma_buffer_clear(h, 'r');
     CHECK_EQ(pesma_readable_bytes(h), (ssize_t) 0);
     CHECK_EQ(pesma_writeable_bytes(h), (ssize_t) 1024);
@@ -1164,7 +1176,7 @@ void test_wrong_type_guards(void)
     PHandle* buf = pesma_buffer_create(64);
     char host[64];
 
-    /* Buffer handle to socket options → -1 (type != P_TYPE_SOCKET) */
+    /* Buffer handle to socket options => -1 (type != P_TYPE_SOCKET) */
     CHECK_EQ(pesma_socket_shutdown(buf, SHUT_RD), -1);
     CHECK_EQ(pesma_socket_set_reuseaddr(buf, true), -1);
     CHECK_EQ(pesma_socket_set_nonblock(buf, true), -1);
@@ -1174,12 +1186,62 @@ void test_wrong_type_guards(void)
     CHECK_EQ(pesma_socket_get_peer(buf, host, sizeof(host), NULL), -1);
     CHECK_EQ(pesma_socket_get_local(buf, host, sizeof(host), NULL), -1);
 
-    /* pesma_tcp_accept on non-server handle → NULL */
+    /* pesma_tcp_accept on non-server handle => NULL */
     CHECK_EQ(pesma_tcp_accept(buf) == NULL, 1);
 
-    /* udp_send_to / recv_from on non-UDP → -1 (already covered in test_udp_guards,
+    /* udp_send_to / recv_from on non-UDP => -1 (already covered in test_udp_guards,
        but this hits the same guard path from the type side) */
 
     pesma_handle_free(buf);
     printf("[TESTS] wrong handle type guards OK\n\n");
+}
+
+void test_udp_send_to_connected_dest(void)
+{
+    printf("[TESTS] UDP send_to on connected handle with explicit dest\n");
+
+    PHandle* A = pesma_udp_bind(9110);
+    PHandle* B = pesma_udp_bind(9111);
+    CHECK_EQ(A != NULL, 1);
+    CHECK_EQ(B != NULL, 1);
+    if(!A || !B) {
+        if(A) pesma_handle_free(A);
+        if(B) pesma_handle_free(B);
+        return;
+    }
+
+    PHandle* C = pesma_udp_connect("127.0.0.1", 9110);
+    CHECK_EQ(C != NULL, 1);
+    if(!C) {
+        pesma_handle_free(A);
+        pesma_handle_free(B);
+        return;
+    }
+
+    pesma_write_uint32(C, 0xDEADBEEF);
+    ssize_t sent = pesma_udp_send_to(C, "127.0.0.1", 9111);
+    CHECK_EQ(sent, 4);
+
+    sleep_ms(100);
+
+    /* Connected peer A should NOT have received anything */
+    short revA = pesma_poll_single(A, POLLIN, 50);
+    CHECK_EQ((revA & POLLIN) != 0, 0);
+
+    /* Explicit dest B should have the datagram */
+    short revB = pesma_poll_single(B, POLLIN, 50);
+    CHECK_EQ((revB & POLLIN) != 0, 1);
+
+    pesma_udp_recv_from(B, NULL, NULL, 0);
+    uint32_t v = 0;
+    pesma_read_uint32(B, &v);
+    CHECK_EQ(v, 0xDEADBEEF);
+
+    /* Write buffer was cleared after send_to */
+    CHECK_EQ(pesma_writeable_bytes(C), (ssize_t) P_SOCKET_BUFFER_SIZE);
+
+    pesma_handle_free(C);
+    pesma_handle_free(A);
+    pesma_handle_free(B);
+    printf("[TESTS] UDP send_to connected dest OK\n\n");
 }

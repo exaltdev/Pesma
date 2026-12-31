@@ -173,6 +173,7 @@ PHandle* pesma_tcp_accept(PHandle* handle)
     if(sockCli == -1) {
         // EINVAL from shutdown(SHUT_RDWR)
         if(errno != EINVAL) {
+            /* shutdown(SHUT_RDWR) on the listener makes accept return EINVAL */
             fprintf(stderr, "[PESMA] accept: %s\n", strerror(errno));
         }
         return NULL;
@@ -456,6 +457,8 @@ int pesma_socket_set_reuseaddr(PHandle* handle, bool enable)
 
 int pesma_socket_set_keepalive(PHandle* handle, bool enable)
 {
+    int optval;
+
     if(!handle || handle->type != P_TYPE_SOCKET)
         return -1;
 
@@ -463,24 +466,29 @@ int pesma_socket_set_keepalive(PHandle* handle, bool enable)
         fprintf(stderr, "[PESMA] keepalive: Cannot enable KEEPALIVE on UDP socket\n");
         return -1;
     }
-    int optval = enable;
+    optval = enable;
     return setsockopt(handle->backend.socket.fd, SOL_SOCKET, SO_KEEPALIVE, &optval, sizeof(optval));
 }
 
 int pesma_socket_set_nonblock(PHandle* handle, bool enable)
 {
+    int flags;
+    int new_flags;
+
     if(!handle || handle->type != P_TYPE_SOCKET)
         return -1;
 
-    int flags = fcntl(handle->backend.socket.fd, F_GETFL, 0);
+    flags = fcntl(handle->backend.socket.fd, F_GETFL, 0);
     if(flags == -1)
         return -1;
-    int new_flags = enable ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
+    new_flags = enable ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
     return fcntl(handle->backend.socket.fd, F_SETFL, new_flags) == -1 ? -1 : 0;
 }
 
 int pesma_socket_set_nodelay(PHandle* handle, bool enable)
 {
+    int optval;
+
     if(!handle || handle->type != P_TYPE_SOCKET)
         return -1;
 
@@ -488,16 +496,18 @@ int pesma_socket_set_nodelay(PHandle* handle, bool enable)
         fprintf(stderr, "[PESMA] set_nodelay: Cannot enable TCP_NODELAY on UDP socket\n");
         return -1;
     }
-    int optval = enable;
+    optval = enable;
     return setsockopt(handle->backend.socket.fd, IPPROTO_TCP, TCP_NODELAY, &optval, sizeof(optval));
 }
 
 int pesma_socket_get_peer(PHandle* handle, char* ip_str, size_t ip_len, uint16_t* port)
 {
+    struct sockaddr_in* addr;
+
     if(!handle || handle->type != P_TYPE_SOCKET)
         return -1;
 
-    struct sockaddr_in* addr = (struct sockaddr_in*) &handle->backend.socket.addr;
+    addr = (struct sockaddr_in*) &handle->backend.socket.addr;
     inet_ntop(AF_INET, &addr->sin_addr, ip_str, ip_len);
     if(port)
         *port = ntohs(addr->sin_port);
@@ -506,15 +516,18 @@ int pesma_socket_get_peer(PHandle* handle, char* ip_str, size_t ip_len, uint16_t
 
 int pesma_socket_get_local(PHandle* handle, char* ip_str, size_t ip_len, uint16_t* port)
 {
+    struct sockaddr_storage addr;
+    socklen_t addr_len = sizeof(addr);
+    struct sockaddr_in* addr_in;
+
     if(!handle || handle->type != P_TYPE_SOCKET)
         return -1;
 
-    struct sockaddr_storage addr;
-    socklen_t addr_len = sizeof(addr);
+    addr_len = sizeof(addr);
     if(getsockname(handle->backend.socket.fd, (struct sockaddr*) &addr, &addr_len) == -1)
         return -1;
 
-    struct sockaddr_in* addr_in = (struct sockaddr_in*) &addr;
+    addr_in = (struct sockaddr_in*) &addr;
     inet_ntop(AF_INET, &addr_in->sin_addr, ip_str, ip_len);
     if(port)
         *port = ntohs(addr_in->sin_port);
@@ -523,13 +536,16 @@ int pesma_socket_get_local(PHandle* handle, char* ip_str, size_t ip_len, uint16_
 
 int pesma_socket_get_error(PHandle* handle)
 {
+    int err = 0;
+    socklen_t len;
+
     if(!handle || handle->type != P_TYPE_SOCKET) {
         fprintf(stderr, "[PESMA] get_error: handle isn't a socket\n");
         return -1;
     }
 
-    int err = 0;
-    socklen_t len = sizeof(err);
+    err = 0;
+    len = sizeof(err);
     if(getsockopt(handle->backend.socket.fd, SOL_SOCKET, SO_ERROR, &err, &len) == -1)
         return -1;
 
