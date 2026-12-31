@@ -65,14 +65,12 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size);
 
 /* Internal buffer getters*/
 
-inline static PBuffer* pesma_internal_get_rbuff(
-    PHandle* handle)
+inline static PBuffer* pesma_internal_get_rbuff(PHandle* handle)
 {
     return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.read_buffer;
 }
 
-inline static PBuffer* pesma_internal_get_wbuff(
-    PHandle* handle)
+inline static PBuffer* pesma_internal_get_wbuff(PHandle* handle)
 {
     return handle->type == P_TYPE_BUFFER ? &handle->buffs.ring : &handle->buffs.stream.write_buffer;
 }

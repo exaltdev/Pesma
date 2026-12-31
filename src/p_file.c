@@ -101,7 +101,7 @@ off_t pesma_file_size(PHandle* handle)
 off_t pesma_file_seek(PHandle* handle, off_t offset, int whence)
 {
     if(!handle) {
-        fprintf(stderr, "[PESMA] file_size: NULL handle\n");
+        fprintf(stderr, "[PESMA] file_seek: NULL handle\n");
         return -1;
     }
     return lseek(handle->backend.file.fd, offset, whence);
@@ -110,7 +110,7 @@ off_t pesma_file_seek(PHandle* handle, off_t offset, int whence)
 off_t pesma_file_tell(PHandle* handle)
 {
     if(!handle) {
-        fprintf(stderr, "[PESMA] file_size: NULL handle\n");
+        fprintf(stderr, "[PESMA] file_tell: NULL handle\n");
         return -1;
     }
     return lseek(handle->backend.file.fd, 0, SEEK_CUR);

@@ -148,8 +148,8 @@ int pesma_socket_get_local(PHandle* handle, char* ip_str, size_t ip_len, uint16_
  * ===============================================================
  *
  * POSIX open semantics. flags is a bitwise-OR of O_* flags
- * (O_RDONLY, O_WRONLY, O_RDWR plus O_CREAT, O_TRUNC, O_APPEND, etc).
- * mode is only consulted when O_CREAT is set, ignored otherwise.
+ * (O_RDONLY, O_WRONLY, O_RDWR plus O_CREAT, O_TRUNC, O_APPEND...).
+ * mode is consulted when O_CREAT is set, ignored otherwise.
  *
  * pesma_fifo_open creates the FIFO if missing (mkfifo, EEXIST ignored),
  * opens with the given flags, then checks whether the opened fd is a FIFO.

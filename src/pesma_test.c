@@ -1205,8 +1205,10 @@ void test_udp_send_to_connected_dest(void)
     CHECK_EQ(A != NULL, 1);
     CHECK_EQ(B != NULL, 1);
     if(!A || !B) {
-        if(A) pesma_handle_free(A);
-        if(B) pesma_handle_free(B);
+        if(A)
+            pesma_handle_free(A);
+        if(B)
+            pesma_handle_free(B);
         return;
     }
 
