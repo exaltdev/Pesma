@@ -56,6 +56,7 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
         return NULL;
     }
     if(!S_ISFIFO(buff.st_mode)) {
+        fprintf(stderr, "[PESMA] fifo_open: path is not a FIFO\n");
         close(fd);
         return NULL;
     }
