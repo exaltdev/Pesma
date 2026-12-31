@@ -15,8 +15,9 @@ PHandle* pesma_file_open(const char* path, int flags, mode_t mode)
     PHandle* handle;
 
     fd = open(path, flags, mode);
-    if(fd == -1)
+    if(fd == -1) {
         return NULL;
+    }
 
     handle = pesma_internal_handle_create(P_TYPE_FILE, FILE_BUFFER_SIZE);
 
@@ -29,7 +30,6 @@ PHandle* pesma_file_open(const char* path, int flags, mode_t mode)
     handle->backend.file.path = strdup(path);
     if(!handle->backend.file.path) {
         fprintf(stderr, "[PESMA] malloc fail\n");
-        close(fd);
         pesma_handle_free(handle);
         return NULL;
     }
@@ -38,9 +38,9 @@ PHandle* pesma_file_open(const char* path, int flags, mode_t mode)
 
 PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
 {
+    int fd;
     PHandle* handle;
     struct stat buff;
-    int fd = open(path, flags);
 
     if(mkfifo(path, mode) == -1 && errno != EEXIST) {
         return NULL;  //EACCES, ENOENT, etc.
@@ -56,9 +56,7 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
         return NULL;
     }
     if(!S_ISFIFO(buff.st_mode)) {
-        int saved = errno;
         close(fd);
-        errno = saved;
         return NULL;
     }
 
@@ -73,7 +71,6 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
     handle->backend.file.path = strdup(path);
     if(!handle->backend.file.path) {
         fprintf(stderr, "[PESMA] malloc fail\n");
-        close(fd);
         pesma_handle_free(handle);
         return NULL;
     }
@@ -82,8 +79,10 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
 
 off_t pesma_file_size(PHandle* handle)
 {
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] file_size: NULL handle\n");
         return -1;
+    }
 
     off_t current = lseek(handle->backend.file.fd, 0, SEEK_CUR);
     if(current == -1)
@@ -101,14 +100,18 @@ off_t pesma_file_size(PHandle* handle)
 
 off_t pesma_file_seek(PHandle* handle, off_t offset, int whence)
 {
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] file_size: NULL handle\n");
         return -1;
+    }
     return lseek(handle->backend.file.fd, offset, whence);
 }
 
 off_t pesma_file_tell(PHandle* handle)
 {
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] file_size: NULL handle\n");
         return -1;
+    }
     return lseek(handle->backend.file.fd, 0, SEEK_CUR);
 }

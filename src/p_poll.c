@@ -1,5 +1,4 @@
 #include "pesma_internal.h"
-#include <errno.h>
 #include <string.h>
 
 #include <poll.h>
@@ -68,9 +67,7 @@ int pesma_poll_multi(PHandle** handles, size_t count, short event, short* revent
     ready = poll(pfds, count, timeout);
 
     if(ready == -1) {
-        int saved = errno;
         free(pfds);
-        errno = saved;
         return -1;
     }
 

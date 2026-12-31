@@ -9,8 +9,10 @@
 
 PType pesma_handle_get_type(PHandle* handle)
 {
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] file_size: NULL handle\n");
         return 0;
+    }
     return handle->type;
 }
 
@@ -65,7 +67,7 @@ PHandle* pesma_internal_handle_create(PType type, size_t buffer_size)
 int pesma_handle_free(PHandle* handle)
 {
     if(!handle) {
-        return 0;
+        return -1;
     }
 
     if(handle->type == P_TYPE_FILE || handle->type == P_TYPE_FIFO) {
@@ -94,8 +96,10 @@ int pesma_buffer_clear(PHandle* handle, char type)
 {
     PBuffer* buff;
 
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] buffer_clear: NULL handle\n");
         return -1;
+    }
     if(type == 'w')
         buff = pesma_internal_get_wbuff(handle);
     else if(type == 'r')
@@ -113,15 +117,19 @@ int pesma_buffer_clear(PHandle* handle, char type)
 
 ssize_t pesma_readable_bytes(PHandle* handle)
 {
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] readable_bytes: NULL handle\n");
         return -1;
+    }
     return pesma_internal_get_rbuff(handle)->used;
 }
 
 ssize_t pesma_writeable_bytes(PHandle* handle)
 {
-    if(!handle)
+    if(!handle) {
+        fprintf(stderr, "[PESMA] writeable_bytes: NULL handle\n");
         return -1;
+    }
     return pesma_internal_get_wbuff(handle)->size - pesma_internal_get_wbuff(handle)->used;
 }
 
