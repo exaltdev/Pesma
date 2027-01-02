@@ -85,6 +85,11 @@ off_t pesma_file_size(PHandle* handle)
         return -1;
     }
 
+    if(handle->type != P_TYPE_FILE) {
+        fprintf(stderr, "[PESMA] file_size: non file handle\n");
+        return -1;
+    }
+
     off_t current = lseek(handle->backend.file.fd, 0, SEEK_CUR);
     if(current == -1)
         return -1;
@@ -105,6 +110,12 @@ off_t pesma_file_seek(PHandle* handle, off_t offset, int whence)
         fprintf(stderr, "[PESMA] file_seek: NULL handle\n");
         return -1;
     }
+
+    if(handle->type != P_TYPE_FILE) {
+        fprintf(stderr, "[PESMA] file_size: non file handle\n");
+        return -1;
+    }
+
     return lseek(handle->backend.file.fd, offset, whence);
 }
 
@@ -114,5 +125,11 @@ off_t pesma_file_tell(PHandle* handle)
         fprintf(stderr, "[PESMA] file_tell: NULL handle\n");
         return -1;
     }
+
+    if(handle->type != P_TYPE_FILE) {
+        fprintf(stderr, "[PESMA] file_size: non file handle\n");
+        return -1;
+    }
+
     return lseek(handle->backend.file.fd, 0, SEEK_CUR);
 }
