@@ -1,6 +1,6 @@
 # Pesma
 
-A small C99 library for building wire protocols.
+A small C99 + POSIX library for building wire protocols.
 
 Pesma handles the byte transport - TCP and UDP sockets, files, FIFOs, and in-memory
 buffers - behind one opaque handle type with endianness-correct typed I/O.
@@ -15,6 +15,10 @@ handle is bound to a socket, file or buffer.
 
 - **One API, four backends.** TCP and UDP sockets, files, FIFOs, and memory buffers
   all flow through the same `pesma_read_*` / `pesma_write_*` typed helpers.
+- **Internal buffering** - Typed writes buffer into a per-handle write ring,
+  `pesma_send` flushes it to the fd. `pesma_recv` pulls from the fd into the 
+  read ring, typed reads consume from there. Buffer handles share one ring,
+  so writes are immediately readable.
 - **Opaque handles.** `pesma.h` forward-declares `PHandle`; the struct
   layout is not a compatibility promise.
 - **Endianness as a feature.** Every typed write emits big-endian bytes;
@@ -41,8 +45,10 @@ handle is bound to a socket, file or buffer.
   library out of the blocking-vs-nonblocking decision - that belongs in
   the wrapper layer where the application has context. The consumer can
   and is encouraged to write a wrapper if they need "exactly n" bytes,
-  which is done similarly to basic send/recv architecture
-
+  which is done similarly to basic send/recv architecture. The consumer
+  can and is encouraged to write a wrapper if they need 'exactly n' bytes, 
+  which is done similarly to basic send/recv architecture. 
+  **See the framing example in Quickstart for what that loop might looks like**.
 
 - **Why POSIX `open(2)` flags instead of `fopen`-style string modes?**
   Strings conflate four orthogonal concerns (`O_RDWR` / `O_WRONLY`,
@@ -62,8 +68,7 @@ handle is bound to a socket, file or buffer.
   the union layout, the fd storage can all change without breaking
   consumers. Consumers can query buffer space to read/write with 
   `pesma_readable/writeable_bytes` helpers. As `pesma_send/recv` already
-  returns bytes count read/written, these 2 helpers are the only ones
-  needed to keep state
+  returns bytes count read/written.
 
 - **Why one ring for buffer handles, two for sockets/files?** A buffer
   handle has no latency to bridge; writes are immediately readable.
@@ -72,6 +77,11 @@ handle is bound to a socket, file or buffer.
   leave into a send ring on their own schedules. An architecture of
   two buffers was tried in a previous version (v0.2), but it proved
   unmanageable with conventional methods
+
+- **Why POSIX and not cross-platform?** `#ifdef` branches would make
+  the code much more difficult to read, so I made a deliberate decision
+  to not do cross platform. POSIX covers Linux/macOS/BSD which is my 
+  target audience.
 
 ---
 
@@ -134,6 +144,8 @@ bear -- make                # intercept the make invocation
 
 ## Quickstart
 
+All of theese examples can be compiled and tested in the examples directory.
+
 ### Buffer round trip (no network/file)
 
 ```c
@@ -171,6 +183,9 @@ int main(void) {
     PHandle* client = pesma_tcp_accept(server);
     if (!client) { pesma_handle_free(server); return 1; }
 
+/*  (This echoes whatever bytes arrive — it doesn't care about message boundaries.
+ *  For a message-based protocol, see the framing section below.)*/
+
     pesma_recv(client, 64);
     ssize_t n = pesma_readable_bytes(client);
     char buf[64] = {0};
@@ -203,6 +218,73 @@ int main(void) {
 }
 ```
 
+### Message framing (length-prefixed)
+
+`pesma_send` / `pesma_recv` return up-to-n bytes per call - one syscall
+each. TCP also has no message boundaries: two `send`
+calls may arrive as one `recv`, one `send` may need several `recv`s.
+"One `recv` = one message" is the bug everyone writes at first.
+
+Length prefix is the simplest framing. Send the length as a u32, then
+the payload. On the other end read the length, then that many bytes.
+Each "read exactly N" is a loop:
+
+```c
+/* Send: 4-byte length header + payload. Returns 0 on success, -1 on error. */
+int send_msg(PHandle* h, const char* payload, size_t len) {
+    /* Message must fit in the write buffer (default 64KB incl. the 4-byte
+     * header). Prevents writing the header and then failing to write the
+     * payload — which would orphan 4 bytes in the buffer. */
+    if(len > 65536 - 4) return -1;
+
+    if(pesma_write_uint32(h, (uint32_t)len) < 0) return -1;
+    if(pesma_write_bytestream(h, payload, len) < 0) return -1;
+
+    size_t total = 4 + len, sent = 0;
+    while(sent < total) {
+        ssize_t n = pesma_send(h, total - sent);
+        if(n <= 0) return -1;
+        sent += (size_t)n;
+    }
+    return 0;
+}
+
+/* Receive: read 4-byte length, then that many payload bytes.
+   dst must hold at least `max` bytes. Returns payload size, -1 on error. */
+ssize_t recv_msg(PHandle* h, char* dst, size_t max)
+{
+    /* Ensure 4-byte length header is buffered. */
+    size_t have = (size_t)pesma_readable_bytes(h);
+    while(have < 4) {
+        ssize_t got = pesma_recv(h, 4 - have);
+        if(got <= 0) return -1;
+        have += (size_t)got;
+    }
+
+    uint32_t len;
+    pesma_read_uint32(h, &len);
+
+    /* Oversize: the 4-byte header is consumed but the payload is orphaned
+     * in the read buffer. Stream is desynced — caller must close and
+     * reconnect. Size `max` to your protocol's worst-case message. */
+    if(len > max) return -1;
+
+    have = (size_t)pesma_readable_bytes(h);
+    while(have < len) {
+        ssize_t got = pesma_recv(h, len - have);
+        if(got <= 0) return -1;
+        have += (size_t)got;
+    }
+
+    pesma_read_bytestream(h, dst, len);
+    return (ssize_t)len;
+}
+```
+
+Of course, you can also build messages as typed unions, and have packers
+and unpackers based on type. (This also works with std::variant if used 
+in a cpp app).
+
 ### UDP Echo server
 
 ```c
@@ -228,6 +310,53 @@ int main(void) {
     pesma_udp_send_to(server, host, port);
 
     pesma_handle_free(server);
+    return 0;
+}
+```
+
+### UDP Connected Client
+
+```c
+int main(void)
+{
+    PHandle* h = pesma_udp_connect("127.0.0.1", 8080);
+    if(!h) {
+        perror("pesma_udp_connect");
+        return 1;
+    }
+
+    /* Connected UDP has no handshake — connect() only stores the peer
+     * address. This send returns success even if nothing is listening;
+     * the failure shows up at recv (ICMP port unreachable → ECONNREFUSED
+     * on Linux) or as a block forever if no ICMP arrives. Run the UDP
+     * echo server first. */
+    const char* msg = "hello";
+    pesma_write_bytestream(h, msg, strlen(msg));
+
+    /* Connected UDP: len is ignored — whole write buffer goes out as one
+     * datagram. pesma_send delegates to pesma_udp_send_to(NULL, NULL). */
+    if(pesma_send(h, 0) < 0) {
+        perror("pesma_send");
+        pesma_handle_free(h);
+        return 1;
+    }
+
+    /* len ignored again one datagram comes into the read buffer. */
+    ssize_t got = pesma_recv(h, 0);
+    if(got <= 0) {
+        fprintf(stderr, "pesma_recv failed: %s\n",
+            got == 0 ? "no data" : strerror(errno));
+        pesma_handle_free(h);
+        return 1;
+    }
+
+    /* Datagram size is now the readable-bytes count. */
+    char buf[64] = {0};
+    ssize_t n = pesma_readable_bytes(h);
+    pesma_read_bytestream(h, buf, (size_t)n);
+    printf("got reply: %.*s\n", (int)n, buf);
+
+    pesma_handle_free(h);
     return 0;
 }
 ```
@@ -285,8 +414,11 @@ both tagged; v0.3 is the current recommendation.
 - **No TLS**: transport is plaintext. TLS via `dlopen("libssl.so")` is a
   possible future option (would keep the library dependency-free) but not
   currently implemented.
-- **Linux tested only**: POSIX.1-2008 / `_POSIX_C_SOURCE=200809L`. Other
-  POSIX systems should work but are untested.
+- **POSIX, not pure C99**: built against `_POSIX_C_SOURCE=200809L` - the
+  library leans on sockets, poll(2), getaddrinfo, mkfifo, fstat, lseek,
+  strdup, inet_ntop. Pure ISO C99 has no sockets. "C99" here is the
+  language standard, not a portability promise. Linux tested, other POSIX
+  should work but are untested. No Windows support without a POSIX layer.
 
 ---
 
