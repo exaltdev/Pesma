@@ -61,7 +61,7 @@ PHandle* pesma_fifo_open(const char* path, int flags, mode_t mode)
         return NULL;
     }
 
-    handle = pesma_internal_handle_create(P_TYPE_FILE, FILE_BUFFER_SIZE);
+    handle = pesma_internal_handle_create(P_TYPE_FIFO, FILE_BUFFER_SIZE);
 
     if(!handle) {
         close(fd);
